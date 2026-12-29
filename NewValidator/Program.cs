@@ -24,7 +24,7 @@ var services = scope.ServiceProvider;
 
 
 ///////////////////////////////////////
-///Execute the MainApp
+///Execute the MainApp adf
 ///////////////////////////////////////
 try
 {
