@@ -48,8 +48,6 @@ public class FactsCreator(
     readonly XNamespace findNs = "http://www.eurofiling.info/xbrl/ext/filing-indicators";
     readonly XNamespace xsiNs = "http://www.w3.org/2001/XMLSchema-instance";
 
-    List<string> FilingsSubmitted = new();
-
     public (bool success, string message) HandleExistingDocuments()
     {
         _parameterData = _parameterHandler.GetParameterData();
@@ -161,7 +159,7 @@ public class FactsCreator(
         }
 
 
-        AddValidFilingIndicators();
+        var filingsSubmitted = LoadValidFilingIndicators();
         Console.WriteLine("filing Indicators");
 
         Console.WriteLine("\nCreate Units");
@@ -182,24 +180,14 @@ public class FactsCreator(
             _documentId, totalTimer.Elapsed.TotalSeconds);
 
         //DeleteContexts();
-        return (_documentId, FilingsSubmitted);
+        return (_documentId, filingsSubmitted);
 
-
-        void AddValidFilingIndicators()
-        {
-            //filing indicators
-            var filingsHeader = RootNode.Element(findNs + "fIndicators");
-            var filingIndicators = filingsHeader?.Elements(findNs + "filingIndicator").Where(element => element is not null).ToList();
-            foreach (var fi in filingIndicators)
-            {
-                var isNotFiled = fi.Attribute(findNs + "filed")?.Value == "false";
-                if (isNotFiled)
-                {
-                    continue;
-                }
-                FilingsSubmitted.Add(fi.Value);
-            }
-        }
+        List<string> LoadValidFilingIndicators() =>
+            RootNode.Element(findNs + "fIndicators")?
+                .Elements(findNs + "filingIndicator")
+                .Where(fi => fi.Attribute(findNs + "filed")?.Value != "false")
+                .Select(fi => fi.Value)
+                .ToList() ?? throw new InvalidDataException("Missing XBRL filing indicators (fIndicators).");
 
         Dictionary<string, string> LoadUnits() =>
             RootNode.Elements(xbrli + "unit")
