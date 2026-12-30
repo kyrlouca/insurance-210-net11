@@ -1,4 +1,5 @@
 ﻿namespace XbrlReader;
+using System.Diagnostics;
 using Dapper;
 using Microsoft.Data.SqlClient;
 using Serilog;
@@ -164,14 +165,21 @@ public class FactsCreator(
         Console.WriteLine("filing Indicators");
 
         Console.WriteLine("\nCreate Units");
-        Dictionary<string, string> Units = new Dictionary<string, string>();
-        AddUnits();
+        var units = LoadUnits();
 
-        Console.WriteLine("\nCreate Contexts");
+        var log = _logger.ForContext("DocumentId", _documentId);
+        log.Information("Starting context and fact processing for document {DocumentId}", _documentId);
+        var totalTimer = Stopwatch.StartNew();
+        var contextTimer = Stopwatch.StartNew();
         var contexts = AddContexts();
+        contextTimer.Stop();
+        log.Information("Created and cached {ContextCount} contexts in {ContextMs:N0} ms",
+            contexts.Count, contextTimer.Elapsed.TotalMilliseconds);
 
-        Console.WriteLine("\nCreate Facts");
         AddFacts(contexts);
+        totalTimer.Stop();
+        log.Information("Document {DocumentId} contexts, metrics and facts took {TotalSeconds:F2} s",
+            _documentId, totalTimer.Elapsed.TotalSeconds);
 
         //DeleteContexts();
         return (_documentId, FilingsSubmitted);
@@ -192,18 +200,13 @@ public class FactsCreator(
                 FilingsSubmitted.Add(fi.Value);
             }
         }
-        void AddUnits()
-        {
-            //units
-            var units = RootNode.Elements(xbrli + "unit");
-            foreach (var unit in units)
-            {
-                var id = unit.Attribute("id").Value;
-                var measure = unit.Element(xbrli + "measure").Value;
-                Units.Add(id, measure);
-            }
-        }
 
+        Dictionary<string, string> LoadUnits() =>
+            RootNode.Elements(xbrli + "unit")
+                .ToDictionary(
+                    unit => unit.Attribute("id")!.Value,
+                    unit => unit.Element(xbrli + "measure")!.Value,
+                    StringComparer.Ordinal);
 
         Dictionary<string, ContextModel> AddContexts()
         {
@@ -280,7 +283,6 @@ public class FactsCreator(
                 }
 
                 contextsById.Add(contextXbrlId, context);
-                Console.Write($"^");
             }
 
             return contextsById;
@@ -295,7 +297,14 @@ public class FactsCreator(
 
         void AddFacts(IReadOnlyDictionary<string, ContextModel> contextsById)
         {
+            var metricTimer = Stopwatch.StartNew();
             var metricsByCode = _SqlFunctions.LoadMetrics();
+            metricTimer.Stop();
+            log.Information("Loaded {MetricCodeCount} distinct metric codes in {MetricMs:N0} ms",
+                metricsByCode.Count, metricTimer.Elapsed.TotalMilliseconds);
+
+            var factTimer = Stopwatch.StartNew();
+            var insertTimer = new Stopwatch();
 
             //Read the facts
             //<s2md_met:ei1643 contextRef="c">s2c_CN:x12</s2md_met:ei1643>
@@ -390,21 +399,20 @@ public class FactsCreator(
                     throw new InvalidOperationException($"signature:{factSignature}");
                 }
 
+                insertTimer.Start();
                 var cFact = _SqlFunctions.CreateTemplateSheetFact(newFact, true);
+                insertTimer.Stop();
                 if (cFact == 0)
                 {
                     _logger.Error($"signature:{newFact.Signature} Fact cannot be created");
                     continue;
                 }
 
-
-
-                Console.Write(".");
-
                 count++;
                 if (count % 1000 == 0)
                 {
-                    Console.WriteLine($"facts Count:{count}");
+                    log.Information("Inserted {InsertedCount} of {FactCount} facts after {ElapsedSeconds:F2} s",
+                        count, factElements.Count, factTimer.Elapsed.TotalSeconds);
                 }
 
 
@@ -434,6 +442,12 @@ public class FactsCreator(
 
 
             }
+            factTimer.Stop();
+            var seconds = factTimer.Elapsed.TotalSeconds;
+            log.Information(
+                "Facts: {ReadCount} read, {InsertedCount} inserted, {NotInsertedCount} not inserted in {FactSeconds:F2} s ({FactsPerSecond:N1} inserts/s). Insert calls took {InsertSeconds:F2} s",
+                factElements.Count, count, factElements.Count - count, seconds,
+                seconds > 0 ? count / seconds : 0, insertTimer.Elapsed.TotalSeconds);
 
             MMetric? FindFactMetricId(string xbrlCode)
             {
