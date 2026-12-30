@@ -370,7 +370,7 @@ public class FactsCreator(
                     RowSignature = "",
                 };
 
-                newFact = AssignFactValuesFromText(newFact);
+                newFact.ConvertTextValue();
 
                 insertTimer.Start();
                 var cFact = _SqlFunctions.CreateTemplateSheetFact(newFact, true);
@@ -403,67 +403,6 @@ public class FactsCreator(
         }
 
 
-    }
-
-
-    public TemplateSheetFact AssignFactValuesFromText(TemplateSheetFact fact)
-    {
-        fact.DateTimeValue = new DateTime(1999, 12, 31);
-        if (string.IsNullOrWhiteSpace(fact.TextValue))
-        {
-            //if spaces it is NOT an error, it was left blank by the user
-            fact.IsEmpty = true;
-            fact.IsConversionError = false;
-            return fact;
-        }
-
-
-        switch (fact.DataTypeUse)
-        {
-            case "S":
-            case "E":
-                //text value is already in textValue field
-                break;
-            case "B":
-                fact.BooleanValue = fact.TextValue.Trim().ToUpper() == "TRUE";
-                break;
-            case "D":
-                try
-                {
-                    fact.DateTimeValue = DateTime.Parse(fact.TextValue);
-                }
-                catch (System.Exception)
-                {
-                    fact.IsConversionError = true;
-                }
-                break;
-            case "N": //numeric
-            case "M": //money
-            case "P": //this is a percentage
-                try
-                {
-                    var nfi = new CultureInfo("en-US", false).NumberFormat;
-                    fact.NumericValue = Convert.ToDouble(fact.TextValue, nfi);
-                }
-                catch (System.Exception)
-                {
-                    fact.IsConversionError = true;
-                }
-                break;
-            case "I":
-                try
-                {
-                    fact.NumericValue = Convert.ToInt32(fact.TextValue);
-                }
-                catch (System.Exception)
-                {
-                    fact.IsConversionError = true;
-                }
-                break;
-            default:
-                break;
-        }
-        return fact;
     }
 
 
