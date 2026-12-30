@@ -68,27 +68,14 @@ public class TemplateSheetFact
         return this;
     }
 
-    public static string BuildFactSignature(string xbrlCode,  List<string> ctxLines)
-    {
-        //A signature includes the metric and all the dimensions
-        //For explicit dimensions (used in open tables, where user can type the value) we do NOT take the value of the context item (add *)
+    public static string BuildFactSignature(string xbrlCode, List<string> ctxLines) =>
+        BuildFactSignature(xbrlCode, string.Join("|", ctxLines.Order()));
 
-
-        var metXbrlCode = $"MET({xbrlCode})";
-
-        //var signatureList = contextLines?.Select(line => $"s2c_dim:{line.Dimension}({line.DomainAndValue})").ToList() ?? new List<string>();            
-        //signatureList.Sort();
-
-        //signatureList.Insert(0, metXbrlCode);
-        //var signature = string.Join("|", signatureList);
-
-        ctxLines.Sort();
-        ctxLines.Insert(0, metXbrlCode);
-        var newSignature = StringRoutines.JoinStringCreate(ctxLines.ToList(), "|");
-        
-
-        return newSignature;
-    }
+    // Context signatures from the reader already contain sorted dimensions.
+    public static string BuildFactSignature(string xbrlCode, string? contextSignature) =>
+        string.IsNullOrWhiteSpace(contextSignature)
+            ? $"MET({xbrlCode})"
+            : $"MET({xbrlCode})|{contextSignature}";
 
     public void ConvertTextValue()
     {

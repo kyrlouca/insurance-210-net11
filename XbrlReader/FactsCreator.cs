@@ -338,12 +338,6 @@ public class FactsCreator(
                 {
                     continue;
                 }
-                var factSignature = $"MET({xbrlCode.Trim()})";
-                if (!string.IsNullOrWhiteSpace(context.Signature))
-                {
-                    factSignature = $"{factSignature}|{context.Signature}";
-                }
-
 
                 var newFact = new TemplateSheetFact
                 {
@@ -371,21 +365,12 @@ public class FactsCreator(
                     BooleanValue = false,
                     DataType = mMetric?.DataType ?? "",
                     DataTypeUse = dataTypeUse,
-                    DataPointSignature = "",
+                    DataPointSignature = TemplateSheetFact.BuildFactSignature(xbrlCode, context.Signature),
                     //DataPointSignatureFilled = "",
                     RowSignature = "",
                 };
 
-                var contextLines = context.Signature.Split('|', StringSplitOptions.RemoveEmptyEntries).ToList();
-                newFact.ContextId = contextXbrlId;
-                newFact.DataPointSignature = TemplateSheetFact.BuildFactSignature(xbrlCode, contextLines);
                 newFact = AssignFactValuesFromText(newFact);
-
-                if (factSignature != newFact.DataPointSignature)
-                {
-                    //to test if my new method works
-                    throw new InvalidOperationException($"signature:{factSignature}");
-                }
 
                 insertTimer.Start();
                 var cFact = _SqlFunctions.CreateTemplateSheetFact(newFact, true);
@@ -402,33 +387,6 @@ public class FactsCreator(
                     log.Information("Inserted {InsertedCount} of {FactCount} facts after {ElapsedSeconds:F2} s",
                         count, factElements.Count, factTimer.Elapsed.TotalSeconds);
                 }
-
-
-                static string BuildFactSignatureSimple(string xbrlCode, List<string> ctxLines)
-                {
-                    //A signature includes the metric and all the dimensions
-                    //For explicit dimensions (used in open tables, where user can type the value) we do NOT take the value of the context item (add *)
-
-
-                    var metXbrlCode = $"MET({xbrlCode})";
-
-                    //var signatureList = contextLines?.Select(line => $"s2c_dim:{line.Dimension}({line.DomainAndValue})").ToList() ?? new List<string>();            
-                    //signatureList.Sort();
-
-                    //signatureList.Insert(0, metXbrlCode);
-                    //var signature = string.Join("|", signatureList);
-
-                    ctxLines.Sort();
-                    ctxLines.Insert(0, metXbrlCode);
-
-                    //var newSignature = StringRoutines.JoinStringCreate(ctxLines.ToList(), "|");
-                    var newSignature = string.Join("|", ctxLines.ToList());
-
-
-                    return newSignature;
-                }
-
-
             }
             factTimer.Stop();
             var seconds = factTimer.Elapsed.TotalSeconds;
