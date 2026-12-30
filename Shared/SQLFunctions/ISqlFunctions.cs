@@ -62,6 +62,8 @@ public interface ISqlFunctions
 
     public MDimensionModel? SelectMDimension(string dimensionCode);
 
+    public ILookup<string, MMetric> LoadMetrics();
+
     public MMetric? SelectMMetric(string xbrlCode);
     public MMember? SelectMMember(int memberId);
     public MMember? SelectMMember(string domainString);

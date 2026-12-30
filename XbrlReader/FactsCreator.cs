@@ -20,13 +20,16 @@ using Syncfusion.XlsIO;
 using Shared.SQLFunctions;
 using Shared.Various;
 
-public class FactsCreator : IFactsCreator
+public class FactsCreator(
+    IParameterHandler parametersHandler,
+    ILogger logger,
+    ISqlFunctions commonRoutines) : IFactsCreator
 {
 
-    private readonly IParameterHandler _parameterHandler;
+    private readonly IParameterHandler _parameterHandler = parametersHandler;
     ParameterData _parameterData = new();
-    private readonly ILogger _logger;
-    private readonly ISqlFunctions _SqlFunctions;
+    private readonly ILogger _logger = logger;
+    private readonly ISqlFunctions _SqlFunctions = commonRoutines;
 
 
     MModule _mModule = new();
@@ -45,16 +48,6 @@ public class FactsCreator : IFactsCreator
     readonly XNamespace xsiNs = "http://www.w3.org/2001/XMLSchema-instance";
 
     List<string> FilingsSubmitted = new();
-
-
-    public FactsCreator(IParameterHandler parametersHandler, ILogger logger, ISqlFunctions commonRoutines)
-    {
-        _parameterHandler = parametersHandler;
-        _logger = logger;
-        _SqlFunctions = commonRoutines;
-    }
-
-
 
     public (bool success, string message) HandleExistingDocuments()
     {
@@ -175,10 +168,10 @@ public class FactsCreator : IFactsCreator
         AddUnits();
 
         Console.WriteLine("\nCreate Contexts");
-        AddContexts();
+        var contexts = AddContexts();
 
         Console.WriteLine("\nCreate Facts");
-        AddFacts();
+        AddFacts(contexts);
 
         //DeleteContexts();
         return (_documentId, FilingsSubmitted);
@@ -212,24 +205,22 @@ public class FactsCreator : IFactsCreator
         }
 
 
-        void AddContexts()
+        Dictionary<string, ContextModel> AddContexts()
         {
-            using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-            //Each contextElement has contextLines (typed and implicit)
-            //I save context but do not  context-lines.
-            // context has a signature wich concatenates  and all the context lines (explicit and typed)
-            //typed context lines are converted same format as explicit (the is explicit/type info is lost)
+            var contextsById = new Dictionary<string, ContextModel>(StringComparer.Ordinal);
 
             var contextElements = RootNode.Elements(xbrli + "context");
-            var i = 0;
             foreach (var contextElement in contextElements)
             {
 
                 //read the explicit and typed dimensions of each context 
-                i += 1;
                 var contextLines = new List<ContextLine>();
-                var contextXbrlId = contextElement.Attribute("id").Value;
-                //Console.WriteLine($"context:{contextXbrlId}");
+                var contextXbrlId = contextElement.Attribute("id")?.Value
+                    ?? throw new InvalidDataException("Missing XBRL context id.");
+                if (contextsById.ContainsKey(contextXbrlId))
+                {
+                    throw new InvalidDataException($"Duplicate XBRL context id: {contextXbrlId}");
+                }
                 var scenario = contextElement.Element(xbrli + "scenario");
 
                 //Explicit dims //<xbrldi:explicitMember dimension="s2c_dim:AG">s2c_VM:x17</xbrldi:explicitMember>                    
@@ -271,12 +262,12 @@ public class FactsCreator : IFactsCreator
                     contextLines.Add(ctxTypedLine);
                 }
 
-                var ctLines = contextLines.Select(cl => cl.Signature).Order();
-                var contexSignature = string.Join("|", ctLines.ToList());
-
-
-                var context = _SqlFunctions.CreateContext(new ContextModel() { InstanceId = _documentId, ContextId = 0, ContextXbrlId = contextXbrlId, Signature = contexSignature ?? "", TableId = 0 });
-                var contextId = context?.ContextId;
+                var context = _SqlFunctions.CreateContext(new ContextModel
+                {
+                    InstanceId = _documentId,
+                    ContextXbrlId = contextXbrlId,
+                    Signature = string.Join("|", contextLines.Select(line => line.Signature).Order())
+                });
                 if (context is null)
                 {
                     continue;
@@ -285,18 +276,14 @@ public class FactsCreator : IFactsCreator
                 foreach (var ctxLine in contextLines)
                 {
                     ctxLine.ContextId = context.ContextId;
-                    var x = _SqlFunctions.CreateContextLine(ctxLine);
+                    _SqlFunctions.CreateContextLine(ctxLine);
                 }
 
-
-
-                //todo We do not need to update the signature since we are finding the facts using fact dims
-                //however, we sould create fact dims directly
-
-
+                contextsById.Add(contextXbrlId, context);
                 Console.Write($"^");
             }
 
+            return contextsById;
         }
 
 
@@ -306,10 +293,9 @@ public class FactsCreator : IFactsCreator
             connectionInsurance.Execute("Delete from Context where InstanceId= @_documentId", new { _documentId });
         }
 
-        void AddFacts()
+        void AddFacts(IReadOnlyDictionary<string, ContextModel> contextsById)
         {
-            using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-            using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
+            var metricsByCode = _SqlFunctions.LoadMetrics();
 
             //Read the facts
             //<s2md_met:ei1643 contextRef="c">s2c_CN:x12</s2md_met:ei1643>
@@ -351,15 +337,14 @@ public class FactsCreator : IFactsCreator
                 var contextXbrlId = fe.Attribute("contextRef")?.Value ?? "";
 
                 //-----------------------                
-                var context = _SqlFunctions.SelectContext(_documentId, contextXbrlId);
-                if (context is null)
+                if (!contextsById.TryGetValue(contextXbrlId, out var context))
                 {
                     continue;
                 }
                 var factSignature = $"MET({xbrlCode.Trim()})";
-                if (!string.IsNullOrWhiteSpace(context?.Signature))
+                if (!string.IsNullOrWhiteSpace(context.Signature))
                 {
-                    factSignature = $"{factSignature}|{context?.Signature}";
+                    factSignature = $"{factSignature}|{context.Signature}";
                 }
 
 
@@ -378,7 +363,7 @@ public class FactsCreator : IFactsCreator
                     //nsPrefix = prefix,
                     XBRLCode = xbrlCode,
                     ContextId = contextXbrlId,
-                    ContextNumberId = context?.ContextId ?? 0,
+                    ContextNumberId = context.ContextId,
                     Unit = unitRef,
                     Decimals = decimals,
                     IsConversionError = false,
@@ -394,7 +379,7 @@ public class FactsCreator : IFactsCreator
                     RowSignature = "",
                 };
 
-                var contextLines = ParseContextLinesFromContext(_documentId, contextXbrlId);
+                var contextLines = context.Signature.Split('|', StringSplitOptions.RemoveEmptyEntries).ToList();
                 newFact.ContextId = contextXbrlId;
                 newFact.DataPointSignature = TemplateSheetFact.BuildFactSignature(xbrlCode, contextLines);
                 newFact = AssignFactValuesFromText(newFact);
@@ -420,18 +405,6 @@ public class FactsCreator : IFactsCreator
                 if (count % 1000 == 0)
                 {
                     Console.WriteLine($"facts Count:{count}");
-                }
-
-
-                //---------------------------
-
-                List<string> ParseContextLinesFromContext(int documentId, string contextXbrlId)
-                {
-                    //using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);                
-                    var sqlContext = @"select Signature from Context where ContextXbrlId= @ContextXbrlId and InstanceId =@documentId";
-                    var signature = connectionInsurance.QuerySingleOrDefault<string>(sqlContext, new { contextXbrlId, documentId });
-                    return signature?.Split("|", StringSplitOptions.RemoveEmptyEntries)?.ToList() ?? new();
-
                 }
 
 
@@ -462,19 +435,9 @@ public class FactsCreator : IFactsCreator
 
             }
 
-            MMetric FindFactMetricId(string xbrlCode)
+            MMetric? FindFactMetricId(string xbrlCode)
             {
-                //xbrl code is actually the metric of a fact
-                using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-
-                var sqlMetric = @"
-                SELECT met.MetricID, met.CorrespondingMemberID, met.DataType
-                FROM dbo.mMetric met
-                LEFT OUTER JOIN mMember mem ON mem.MemberID = met.CorrespondingMemberID
-                WHERE mem.MemberXBRLCode = @xbrlCode
-            ";
-                var metric = connectionEiopa.QuerySingleOrDefault<MMetric>(sqlMetric, new { xbrlCode });
-                return metric;
+                return metricsByCode[xbrlCode].SingleOrDefault();
             }
 
         }

@@ -325,6 +325,21 @@ public class SqlFunctions : ISqlFunctions
         return res;
     }
 
+    public ILookup<string, MMetric> LoadMetrics()
+    {
+        const string sql = """
+            SELECT mem.MemberXBRLCode, met.MetricID, met.CorrespondingMemberID, met.DataType
+            FROM dbo.mMetric met
+            INNER JOIN mMember mem ON mem.MemberID = met.CorrespondingMemberID
+            WHERE mem.MemberXBRLCode IS NOT NULL
+            """;
+
+        using var connection = new SqlConnection(_parameterData.EiopaConnectionString);
+        return connection.Query<string, MMetric, (string Code, MMetric Metric)>(
+            sql, (code, metric) => (code, metric), splitOn: "MetricID", buffered: false)
+            .ToLookup(row => row.Code, row => row.Metric, StringComparer.Ordinal);
+    }
+
     public MMetric? SelectMMetric(string xbrlCode)
     {
         //memberXbrlCode= s2c_AM:x2 => find metric
