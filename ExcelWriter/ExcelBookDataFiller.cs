@@ -579,7 +579,7 @@ public class ExcelBookDataFiller : IExcelBookDataFiller
         //find the row above the labels which is empty
         var rowsTocheck = wholeRange[1, dataRange.Column, dataRange.Row - 1, dataRange.LastColumn];
 
-        foreach (var row in rowsTocheck.Rows.Reverse())
+        foreach (var row in Enumerable.Reverse(rowsTocheck.Rows))
         {
             var cells = row.Cells.Select(cel => cel.Text).ToList();
             var hasValue = row.Cells.Any(cell => !string.IsNullOrEmpty(cell.Value));
@@ -599,7 +599,7 @@ public class ExcelBookDataFiller : IExcelBookDataFiller
         IRange aboveRange = null; ;
         var rowsTocheck = wholeRange[1, dataRange.Column, dataRange.Row - 1, dataRange.LastColumn];
 
-        foreach (var row in rowsTocheck.Rows.Reverse())
+        foreach (var row in Enumerable.Reverse(rowsTocheck.Rows))
         {
             //skip 2 to avoid zet values if open table           
             var cellsTocheck = isOpenTable
