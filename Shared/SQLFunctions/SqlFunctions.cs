@@ -651,7 +651,7 @@ public class SqlFunctions : ISqlFunctions
         return factId;
     }
 
-    public int CreateTemplateSheetFact(TemplateSheetFactDataModel templateSheetFact)
+    public int CreateTemplateSheetFact(TemplateSheetFactDto templateSheetFact)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
 

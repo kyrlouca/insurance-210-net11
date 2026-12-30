@@ -145,7 +145,7 @@ public class FactsCreator(
 
         ///////////////////////////
         //*************************
-        //Create the document to attache the facts
+        //Create the document to attache the facts (no sheets yet) and get the documentId to be used in the facts
         //Then Start creating facts
         //*************************
         _documentId = CreateDocInstanceInDb();
@@ -174,7 +174,10 @@ public class FactsCreator(
         log.Information("Created and cached {ContextCount} contexts in {ContextMs:N0} ms",
             contexts.Count, contextTimer.Elapsed.TotalMilliseconds);
 
+        //*****************************************************
+        //Now create the facts and save them in the database
         AddFacts(contexts);
+        
         totalTimer.Stop();
         log.Information("Document {DocumentId} contexts, metrics and facts took {TotalSeconds:F2} s",
             _documentId, totalTimer.Elapsed.TotalSeconds);
