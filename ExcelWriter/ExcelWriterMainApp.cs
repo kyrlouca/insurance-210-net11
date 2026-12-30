@@ -1,6 +1,5 @@
 ﻿namespace ExcelWriter;
 
-using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using Shared.HostParameters;
 using Shared.SharedHost;

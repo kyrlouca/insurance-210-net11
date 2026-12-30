@@ -1,6 +1,4 @@
-﻿using Azure;
-using Microsoft.IdentityModel.Tokens;
-using Serilog;
+﻿using Serilog;
 using Shared.DataModels;
 using Shared.ExcelHelperRoutines;
 using Shared.HostParameters;
@@ -41,7 +39,9 @@ public class CurrencyLoader : ICurrencyLoader
 
     public int LoadExcelFile(string fileName)
     {
-        Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense("Ngo9BigBOggjHTQxAR8/V1NMaF5cXmBCf1FpRmJGdld5fUVHYVZUTXxaS00DNHVRdkdmWX1ed3RWR2BZVUR0WEM=");
+            //Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense("Ngo9BigBOggjHTQxAR8/V1NMaF5cXmBCf1FpRmJGdld5fUVHYVZUTXxaS00DNHVRdkdmWX1ed3RWR2BZVUR0WEM=");
+        Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense("Ngo9BigBOggjHTQxAR8/V1JCaF5cX2tCd1p/TH5YfUNzdUVEY1ZUTXxaS1ZhSXxVd0dgWX9YdXxUQ2dVWEV9XEQ=");
+        
         using var excelEngine = new ExcelEngine();                
         
         (var workBook, var xMessage) = HelperRoutines.OpenExistingExcelWorkbook(excelEngine, _parameterData.FileName);

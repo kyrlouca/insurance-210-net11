@@ -3,7 +3,6 @@
 using Dapper;
 using ExcelWriter.ExcelDataModels;
 using Microsoft.Data.SqlClient;
-using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using Shared.DataModels;
 using Shared.ExcelHelperRoutines;
@@ -66,7 +65,7 @@ public class ExcelBookMerger : IExcelBookMerger
 
         _parameterData = _parameterHandler.GetParameterData();
 
-        Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense("Ngo9BigBOggjHTQxAR8/V1NMaF5cXmBCf1FpRmJGdld5fUVHYVZUTXxaS00DNHVRdkdmWX1ed3RWR2BZVUR0WEM=");
+        Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense("Ngo9BigBOggjHTQxAR8/V1JCaF5cX2tCd1p/TH5YfUNzdUVEY1ZUTXxaS1ZhSXxVd0dgWX9YdXxUQ2dVWEV9XEQ=");
         using var excelEngine = new ExcelEngine();
         IApplication application = excelEngine.Excel;
         application.DefaultVersion = ExcelVersion.Xlsx;
@@ -118,7 +117,7 @@ public class ExcelBookMerger : IExcelBookMerger
         {
             var debugFilterList = Array.Empty<string>();
             //var filterList = new[] { "S.04.04.01.01" };
-            if (!debugFilterList.IsNullOrEmpty())
+            if (debugFilterList.Length > 0)
             {
                 tableGroupList = tableGroupList.Where(tg => debugFilterList.Contains(tg.TemplateCode)).ToList();
                 Console.WriteLine("Develop and filtering Merge");

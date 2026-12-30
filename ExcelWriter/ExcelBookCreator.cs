@@ -16,7 +16,6 @@ using System;
 using System.Drawing;
 using Shared.SQLFunctions;
 using System.Text.RegularExpressions;
-using Microsoft.IdentityModel.Tokens;
 
 public class ExcelBookCreator : IExcelBookWriter
 {
@@ -47,7 +46,7 @@ public class ExcelBookCreator : IExcelBookWriter
         //Creates one sheet for every sheetDb of the documnentInstance and saves the file
         _documentId = documentId;
         _parameterData = _parameterHandler.GetParameterData();
-        Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense("Ngo9BigBOggjHTQxAR8/V1NMaF5cXmBCf1FpRmJGdld5fUVHYVZUTXxaS00DNHVRdkdmWX1ed3RWR2BZVUR0WEM=");
+        Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense("Ngo9BigBOggjHTQxAR8/V1JCaF5cX2tCd1p/TH5YfUNzdUVEY1ZUTXxaS1ZhSXxVd0dgWX9YdXxUQ2dVWEV9XEQ=");
         //TestDebug();
         //return true;
 

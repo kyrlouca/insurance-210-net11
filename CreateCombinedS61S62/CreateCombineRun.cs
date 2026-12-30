@@ -8,7 +8,6 @@ using System.Threading.Tasks;
 
 
 
-using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using Shared.HostParameters;
 using Shared.SharedHost;
