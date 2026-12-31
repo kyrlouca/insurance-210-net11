@@ -109,7 +109,7 @@ public partial class FactsDecorator(
         {
             var tableTimer = Stopwatch.StartNew();
             var tableLog = log.ForContext("TableId", table.TableID).ForContext("TableCode", table.TableCode);
-            tableLog.Information("Processing {TableCode} (ID {TableId})", table.TableCode, table.TableID);
+            //tableLog.Information("Processing {TableCode} (ID {TableId})", table.TableCode, table.TableID);
 
             table.IsOpenTable = _SqlFunctions.IsOpenTable(table.TableID);
 
@@ -194,8 +194,8 @@ public partial class FactsDecorator(
             stage.Restart();
             CreateYFactsForOpenTable280(sheetsInfo);
             tableLog.Information(
-                "{TableCode}: {SheetCount} sheets, total {TableSeconds:N3} s",
-                table.TableCode, sheetsInfo.Count, tableTimer.Elapsed.TotalSeconds);
+                "{TableCode} - {TableId}: {SheetCount} sheets time: {TableSeconds:N3} s",
+                table.TableCode, table.TableID, sheetsInfo.Count, tableTimer.Elapsed.TotalSeconds);
 
         }
         //***********  update foreing keys
@@ -504,14 +504,17 @@ public partial class FactsDecorator(
                 updates.Stop();
                 updated += xx;
                 count++;
-
+                Console.Write(".");
             }
             //tableFacts.AddRange(cellFacts);
         }
-        tableLog.Information(
-            "{TableCode} {CellCount} cells | ms: meta {MetadataMs:N0} exact {ExactMs:N0} wild {WildcardMs:N0} dup {DuplicateMs:N0}",
-            table.TableCode, tableCells.Count, metadata.Elapsed.TotalMilliseconds,
-            exact.Elapsed.TotalMilliseconds, wildcard.Elapsed.TotalMilliseconds, duplicates.Elapsed.TotalMilliseconds);
+        //tableLog.Information(
+        //    "{TableCode} {CellCount} cells | ms: meta {MetadataMs:N0} exact {ExactMs:N0} wild {WildcardMs:N0} dup {DuplicateMs:N0}",
+        //    table.TableCode, tableCells.Count, metadata.Elapsed.TotalMilliseconds,
+        //    exact.Elapsed.TotalMilliseconds, wildcard.Elapsed.TotalMilliseconds, duplicates.Elapsed.TotalMilliseconds);
+        if (count > 0)
+            Console.WriteLine();
+
         return count;
     }
 

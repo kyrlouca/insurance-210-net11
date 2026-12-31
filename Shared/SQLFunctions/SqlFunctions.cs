@@ -509,7 +509,6 @@ public class SqlFunctions : ISqlFunctions
                             );        
                             SELECT CAST(SCOPE_IDENTITY() as int);
                         ";
-        Console.Write(',');
 
         var sheet = new TemplateSheetInstance()
         {
