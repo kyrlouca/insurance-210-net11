@@ -42,8 +42,7 @@ public partial class FactsDecorator(
     public List<MTable> ModuleTables { get; private set; } = new List<MTable>();
 
 
-    // REVIEW: The YDims record property is populated but never read here.
-    record SheetInfoType(int TableId, int TemplateSheetId, string SheetCode, string SheetCodeZet, string SheetName, string YDims);
+    record SheetInfoType(int TableId, int TemplateSheetId, string SheetCode, string SheetCodeZet, string SheetName);
 
     // Assign matching facts to sheets for each filing and generate Y keys for open rows.
     // MissingFieldException S.6.0 tables
@@ -195,9 +194,8 @@ public partial class FactsDecorator(
             stage.Restart();
             CreateYFactsForOpenTable280(sheetsInfo);
             tableLog.Information(
-                "{TableCode}: {SheetCount} sheets, creation {CreationMs:N1} ms, assignment {AssignmentMs:N1} ms, row numbering {RowsMs:N1} ms, Y keys {KeysMs:N1} ms, total {TableSeconds:N3} s",
-                table.TableCode, sheetsInfo.Count, creationMs, assignmentMs, rowsMs,
-                stage.Elapsed.TotalMilliseconds, tableTimer.Elapsed.TotalSeconds);
+                "{TableCode}: {SheetCount} sheets, total {TableSeconds:N3} s",
+                table.TableCode, sheetsInfo.Count, tableTimer.Elapsed.TotalSeconds);
 
         }
         //***********  update foreing keys
@@ -220,7 +218,7 @@ public partial class FactsDecorator(
         return zetValues;
     }
 
-    private List<string> UpdateRowForOpenTables(SheetInfoType sheetInfo)    
+    private void UpdateRowForOpenTables(SheetInfoType sheetInfo)    
     {
         //only open tables have row signatures
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
@@ -234,7 +232,7 @@ public partial class FactsDecorator(
         {
             _logger.Warning("No row signatures for sheet {SheetId}", sheetInfo.TemplateSheetId);
         }
-        // REVIEW: Empty table-specific debugging block. Leave this for future diagnostics.
+        
         if (sheetInfo.TableId == 447)
         {
             //S.14.02.01.01 this sheet has two columns combined as row signature;
@@ -245,14 +243,12 @@ public partial class FactsDecorator(
         foreach (var rowSignature in rowSignatures)
         {
             rowInt++;
-            var row = $"R{rowInt:D4}";
-            // REVIEW: The affected-row count is unused. Keep the UPDATE.
+            var row = $"R{rowInt:D4}";        
             var rowFacts = connectionInsurance.Execute(sqlUpdate, new { _documentId, sheetId = sheetInfo.TemplateSheetId, rowSignature, row });
             
         }
 
-        // REVIEW: The caller ignores this always-empty list.
-        return new List<string>();
+        
 
     }
 
@@ -300,7 +296,7 @@ public partial class FactsDecorator(
 
             var sheet = _SqlFunctions.CreateTemplateSheet(_documentId, sheetCode, FactZetValue, sheetName, FactZetValue, table);
             _logger.Debug("Created sheet {SheetName} with ID {SheetId}", sheetName, sheet.TemplateSheetId);
-            sheetInfo.Add(new SheetInfoType(sheet.TableID, sheet.TemplateSheetId, sheetCode, FactZetValue, sheetName, sheet.YDimVal));
+            sheetInfo.Add(new SheetInfoType(sheet.TableID, sheet.TemplateSheetId, sheetCode, FactZetValue, sheetName));
             zetCount++;
         }
 
@@ -513,10 +509,9 @@ public partial class FactsDecorator(
             //tableFacts.AddRange(cellFacts);
         }
         tableLog.Information(
-            "{TableCode}: {CellCount} cells, {AttemptCount} fact updates attempted, {UpdatedCount} rows affected. Metadata {MetadataMs:N1} ms, exact matching {ExactMs:N1} ms, wildcard matching {WildcardMs:N1} ms, duplicate inserts {DuplicateMs:N1} ms, signatures {SignatureMs:N1} ms, updates {UpdateMs:N1} ms",
-            table.TableCode, tableCells.Count, count, updated, metadata.Elapsed.TotalMilliseconds,
-            exact.Elapsed.TotalMilliseconds, wildcard.Elapsed.TotalMilliseconds, duplicates.Elapsed.TotalMilliseconds,
-            signatures.Elapsed.TotalMilliseconds, updates.Elapsed.TotalMilliseconds);
+            "{TableCode} {CellCount} cells | ms: meta {MetadataMs:N0} exact {ExactMs:N0} wild {WildcardMs:N0} dup {DuplicateMs:N0}",
+            table.TableCode, tableCells.Count, metadata.Elapsed.TotalMilliseconds,
+            exact.Elapsed.TotalMilliseconds, wildcard.Elapsed.TotalMilliseconds, duplicates.Elapsed.TotalMilliseconds);
         return count;
     }
 
