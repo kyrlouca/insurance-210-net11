@@ -1,12 +1,12 @@
 ﻿namespace XbrlReader;
 using Dapper;
 using Microsoft.Data.SqlClient;
+using System.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Serilog;
-using System.ComponentModel;
 using Shared.GeneralUtils;
 using Shared.Various;
 using Shared.SharedHost;
@@ -15,76 +15,66 @@ using Shared.SpecialRoutines;
 using Shared.HostParameters;
 using Shared.DataModels;
 using Mapster;
-using System.Security.AccessControl;
-using Syncfusion.XlsIO.Parser.Biff_Records;
 using Shared.SQLFunctions;
-using System.Reflection.Metadata;
-using System.Text;
-using System.Collections;
 
 
-public partial class FactsDecorator : IFactsDecorator
-{
+public partial class FactsDecorator(
+    IParameterHandler getParameters,
+    ILogger logger,
+    ISqlFunctions sqlFunctions) : IFactsDecorator
+{    
     //_testingTableId = 69; //"S.06.02.01.01"
-    //public int TestingTableId { get; set; } = 433;
-    //private int _testingTableId = 114;
+    
     private int _testingTableId = 0;
 
-    private readonly IParameterHandler _parameterHandler;
+    private readonly IParameterHandler _parameterHandler = getParameters;
     ParameterData _parameterData = new();
-    private readonly ILogger _logger;
-    private readonly ISqlFunctions _SqlFunctions;
+    private readonly ILogger _logger = logger;
+    private readonly ISqlFunctions _SqlFunctions = sqlFunctions;
     private int _documentId = 0;
-    private List<string> _filings = new();
+    
     private DocInstance _document = new();
 
 
-
-    public string DefaultCurrency { get; set; } = "EUR";
+    
     public int _moduleId = 0;
-    public string _moduleCode = "";
+    
     public List<MTable> ModuleTables { get; private set; } = new List<MTable>();
 
 
-    public FactsDecorator(IParameterHandler getParameters, ILogger logger, ISqlFunctions sqlFunctions)
-    {
-        //process all the tables (S.01.01.01.01, S.01.01.02.01, etc ) related to the filings (S.01.01)
-        //for each cell in each table, create a sheet and associate the mathcing facts (or create new facts if a fact should be in two tables)            
-        //for open tables, create  facts for the Y columns in each row based on rowContext
-        //MissingFieldException S.6.0 tables
-        _parameterHandler = getParameters;
-        _logger = logger;
-        _SqlFunctions = sqlFunctions;
-    }
-
+    // REVIEW: The YDims record property is populated but never read here.
     record SheetInfoType(int TableId, int TemplateSheetId, string SheetCode, string SheetCodeZet, string SheetName, string YDims);
 
-    public int  DecorateFactsAndAssignToSheets(int documentId, List<string> filings)
+    // Assign matching facts to sheets for each filing and generate Y keys for open rows.
+    // MissingFieldException S.6.0 tables
+    public int DecorateFactsAndAssignToSheets(int documentId, List<string> filings)
     {
         //fack99 decorate
+        var total = Stopwatch.StartNew();
+        var log = _logger.ForContext("DocumentId", documentId);
+        log.Information("Starting decoration for document {DocumentId}", documentId);
         _documentId = documentId;
-        _filings = filings;
+        //_filings = filings;
         _parameterData = _parameterHandler.GetParameterData();
 
         var document = _SqlFunctions.SelectDocInstance(documentId);
         if (document is null)
         {
             var message = $"Cannot find DocInstance for: docId:{_documentId}, fundId:{_parameterData.FundId} year:{_parameterData.ApplicableYear} quarter:{_parameterData.ApplicableQuarter} ";
-            Console.WriteLine(message);
-            Log.Error(message);
+            log.Error("{DocumentError}", message);
             return 1;
         }
         _document = document;
-
-        _moduleCode = _document.ModuleCode.Trim();
+        
         _moduleId = _document.ModuleId;
 
         ////////////////////////////////////////////////////////////////////
-        Console.WriteLine($"\n Facts processing Started");
+        var stage = Stopwatch.StartNew();
 
         ////////// Cleanup if you want to omit the loading of facts from the XBRL
         var deletedSheets = DeleteExistingSheets();
-
+        log.Information("Deleted {SheetCount} existing sheets in {CleanupMs:N1} ms", deletedSheets, stage.Elapsed.TotalMilliseconds);
+        stage.Restart();
 
         //ModuleTablesFiled = GetFiledModuleTables();
         ModuleTables = _SqlFunctions.SelectTablesInModule280(_moduleId)
@@ -98,44 +88,47 @@ public partial class FactsDecorator : IFactsDecorator
             ModuleTables = ModuleTables.Where(table => filings.Contains(table.XbrlFilingIndicatorCode)).ToList();
         }
 
+        // REVIEW: This assignment is immediately overwritten.
         _testingTableId = 0;
+        // REVIEW: This second reset also forces the development filter below to stay off.
         _testingTableId = 0;
+        // REVIEW: The preceding reset prevents this filter from running.
         if (_parameterData.IsDevelop && _testingTableId > 0)
         {
             ModuleTables = ModuleTables.Where(mt => mt.TableID == _testingTableId).ToList();
         }
+        // REVIEW: The constant comparison disables this entire development block.
         if (_parameterData.IsDevelop && 1 == 2)
         {
             var tlist = new[] { 175 };
             ModuleTables = ModuleTables.Where(mt => tlist.Contains(mt.TableID)).ToList();
         }
 
-
-
-        var moduleZetsxx = new List<string>();
-
+        
+        log.Information("Selected {TableCount} module tables in {ModuleMs:N1} ms", ModuleTables.Count, stage.Elapsed.TotalMilliseconds);
         foreach (var table in ModuleTables)
         {
-            Console.WriteLine($"\nTemplate being Processed :{table.TableID} - {table.TableCode}");
+            var tableTimer = Stopwatch.StartNew();
+            var tableLog = log.ForContext("TableId", table.TableID).ForContext("TableCode", table.TableCode);
+            tableLog.Information("Processing {TableCode} (ID {TableId})", table.TableCode, table.TableID);
 
             table.IsOpenTable = _SqlFunctions.IsOpenTable(table.TableID);
 
             //*********** Select the facts for a template and update their tableId, zetvalues, RowSignatures and currencyDimValue
             //UPDATE their row and col (from the corresponding cell which has the row and col in 2.8 )     and Signature       
-            var tableFactsCount = UpdateTableFactsWithCellRowCols(table);
-            Console.WriteLine($"\n---facts updated:{tableFactsCount}");
+            var tableFactsCount = UpdateTableFactsWithCellRowCols(table, tableLog);
             if (tableFactsCount == 0)
             {
+                tableLog.Information("{TableCode} had no matching facts after {TableMs:N1} ms", table.TableCode, tableTimer.Elapsed.TotalMilliseconds);
                 continue;
             }
-
+            stage.Restart();
             //*********** Create one  sheet per zet             
             //fact.ZetValues is a string concatenating the Facts' zet dims
             //facts with the same zet values(concatenated as a string) should be assigned to the same sheet
             var zetValues = GetDistinctZetValues(table.TableID);
 
 
-            Console.WriteLine($"\n---Grouping table facts by Zet");
 
             List<SheetInfoType> sheetsInfo = CreateSheetForEachZet(table, zetValues);
             
@@ -173,10 +166,12 @@ public partial class FactsDecorator : IFactsDecorator
                         DimensionCode = dim.DimensionCode ?? "",
                         DimensionLabel = dim.DimensionLabel ?? ""
                     };
+                    
                     var cnt= _SqlFunctions.CreateTemplateSheetDim(sheetZet);
                 }
             }
-
+            var creationMs = stage.Elapsed.TotalMilliseconds;
+            stage.Restart();
 
 
 
@@ -185,46 +180,38 @@ public partial class FactsDecorator : IFactsDecorator
             {
                 AssignFactsToSheet280(table.TableID, sheetInfo);
             }
-
+            var assignmentMs = stage.Elapsed.TotalMilliseconds;
+            stage.Restart();
             //**********  if the table is open, update the rows
             if (table.IsOpenTable)
             {
-                Console.WriteLine($"\n---Updating rows for open table");
                 foreach (var sheetinfo in sheetsInfo)
                 {
                     UpdateRowForOpenTables(sheetinfo);
                 }
             }
 
-
+            var rowsMs = stage.Elapsed.TotalMilliseconds;
+            stage.Restart();
             CreateYFactsForOpenTable280(sheetsInfo);
-
+            tableLog.Information(
+                "{TableCode}: {SheetCount} sheets, creation {CreationMs:N1} ms, assignment {AssignmentMs:N1} ms, row numbering {RowsMs:N1} ms, Y keys {KeysMs:N1} ms, total {TableSeconds:N3} s",
+                table.TableCode, sheetsInfo.Count, creationMs, assignmentMs, rowsMs,
+                stage.Elapsed.TotalMilliseconds, tableTimer.Elapsed.TotalSeconds);
 
         }
         //***********  update foreing keys
+        stage.Restart();
         UpdateForeignKeysOfChildTablesNN();
 
-        Console.WriteLine($"\nFinished Processing documentId: {_documentId}");
+        log.Information("Document {DocumentId} decoration finished in {TotalSeconds:N3} s including {ForeignKeyMs:N1} ms for foreign keys",
+            documentId, total.Elapsed.TotalSeconds, stage.Elapsed.TotalMilliseconds);
         return 0;
 
     }
 
-    private string ToShortVersion(string tableCode)
-    {
-        var rgxFiling = new Regex(@"^(\w{1,3}\.\d\d\.\d\d)");
-        var matchFiling = rgxFiling.Match(tableCode);
-        var res = matchFiling.Success ? matchFiling.Groups[0].Value : "xxxx";
-        return res;
-    }
-
-    private List<TemplateSheetFact> SelectFactsForTableAndZet(int tableId, string zetValues)
-    {
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelect = @"select * from TemplateSheetFact where InstanceId=@_documentId and TableID=@tableId and ZetValues = @ZetValues";
-        var facts = connectionInsurance.Query<TemplateSheetFact>(sqlSelect, new { _documentId, tableId, zetValues }).ToList();
-        return facts;
-    }
-
+    
+    
     private List<string> GetDistinctZetValues(int tableId)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
@@ -233,24 +220,21 @@ public partial class FactsDecorator : IFactsDecorator
         return zetValues;
     }
 
-    private List<string> UpdateRowForOpenTables(SheetInfoType sheetInfo)
-    //private List<string> UpdateRowForOpenTables(int sheetId, int tableId)
+    private List<string> UpdateRowForOpenTables(SheetInfoType sheetInfo)    
     {
         //only open tables have row signatures
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
 
 
         var sqlSelect = "select distinct(fact.RowSignature) from TemplateSheetFact fact where fact.InstanceId=@_documentId and fact.TemplateSheetId = @sheetId";
-        //var rowSignaturesTest = connectionInsurance.Query<string>(sqlSelect, new { _documentId, sheetId= sheetInfo.TemplateSheetId });
-
-
-        var rowSignatures = connectionInsurance.Query<string>(sqlSelect, new { _documentId, sheetId = sheetInfo.TemplateSheetId })
+                var rowSignatures = connectionInsurance.Query<string>(sqlSelect, new { _documentId, sheetId = sheetInfo.TemplateSheetId })
             .Where(sig => !string.IsNullOrEmpty(sig));
 
         if (!rowSignatures.Any())
         {
-            Console.WriteLine($"No RowSignatures for sheetId:{sheetInfo.TemplateSheetId}");
+            _logger.Warning("No row signatures for sheet {SheetId}", sheetInfo.TemplateSheetId);
         }
+        // REVIEW: Empty table-specific debugging block. Leave this for future diagnostics.
         if (sheetInfo.TableId == 447)
         {
             //S.14.02.01.01 this sheet has two columns combined as row signature;
@@ -262,10 +246,12 @@ public partial class FactsDecorator : IFactsDecorator
         {
             rowInt++;
             var row = $"R{rowInt:D4}";
+            // REVIEW: The affected-row count is unused. Keep the UPDATE.
             var rowFacts = connectionInsurance.Execute(sqlUpdate, new { _documentId, sheetId = sheetInfo.TemplateSheetId, rowSignature, row });
-            var xx = 33;
+            
         }
 
+        // REVIEW: The caller ignores this always-empty list.
         return new List<string>();
 
     }
@@ -278,10 +264,15 @@ public partial class FactsDecorator : IFactsDecorator
         var sqlSheets = @"delete  from TemplateSheetInstance where InstanceId = @_documentId";
         var sqlKeyFacts = @"delete from TemplateSheetFact  where InstanceId =@_documentId and (fieldOrigin='K' OR fieldOrigin='D') ";
 
-        var xx = connectionInsurance.Execute(sqlFacts, new { _documentId });
-        var sheets = connectionInsurance.Execute(sqlSheets, new { _documentId });
-        var delK = connectionInsurance.Execute(sqlKeyFacts, new { _documentId });
-        return sheets;
+        var factsReset = connectionInsurance.Execute(sqlFacts, new { _documentId });
+        var sheetsDeleted = connectionInsurance.Execute(sqlSheets, new { _documentId });
+        var generatedFactsDeleted = connectionInsurance.Execute(sqlKeyFacts, new { _documentId });
+
+        _logger.Information(
+            "Document {DocumentId}: reset {FactsReset} facts, deleted {SheetsDeleted} sheets and {GeneratedFactsDeleted} generated facts",
+            _documentId, factsReset, sheetsDeleted, generatedFactsDeleted);
+
+        return sheetsDeleted;
     }
 
     private List<SheetInfoType> CreateSheetForEachZet(MTable? table, List<string> FactZetValuesList)
@@ -308,7 +299,7 @@ public partial class FactsDecorator : IFactsDecorator
             var sheetName = $"{table.TableCode}__{zetCount:d2}";
 
             var sheet = _SqlFunctions.CreateTemplateSheet(_documentId, sheetCode, FactZetValue, sheetName, FactZetValue, table);
-            Console.WriteLine($"Create SheetCode: {sheetCode} {sheetName}");
+            _logger.Debug("Created sheet {SheetName} with ID {SheetId}", sheetName, sheet.TemplateSheetId);
             sheetInfo.Add(new SheetInfoType(sheet.TableID, sheet.TemplateSheetId, sheetCode, FactZetValue, sheetName, sheet.YDimVal));
             zetCount++;
         }
@@ -323,14 +314,11 @@ public partial class FactsDecorator : IFactsDecorator
         //for each row, use the first non-null fact as a clone
         //each ydim fact will get its value from the corresponding dim of the clone fact.
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-
+        
         sheetsInfo.OrderBy(si => si.SheetCode);
         foreach (var sheetInfo in sheetsInfo)
         {
-
-            //Ι changed this to include C0016 from ordinates for form S.6.0.2.1
-            //var yOrdinatesForKeys = _SqlFunctions.SelectTableAxisOrdinateInfo(sheetInfo.TableId)
-            //.Where(ord => ord.AxisOrientation == "Y" && ord.IsRowKey && ord.IsOpenAxis);
+            
 
             var yOrdinatesForKeys = _SqlFunctions.SelectTableAxisOrdinateInfo(sheetInfo.TableId)
                 .Where(ord => ord.AxisOrientation == "Y" && (ord.IsRowKey || ord.OptionalKey) && ord.IsOpenAxis);
@@ -340,7 +328,6 @@ public partial class FactsDecorator : IFactsDecorator
                 continue;
             }
 
-            //var sqlDistinct = @"select COALESCE(MIN(fact.Row), 'R0') as minRow, COALESCE(Max(fact.Row), 'R0') as maxRow from TemplateSheetFact fact where fact.TemplateSheetId= @TemplateSheetId";
             var sqlDistinct = @"select MIN(fact.Row) as minRow, MAX(fact.Row)  as maxRow from TemplateSheetFact fact where fact.TemplateSheetId= @TemplateSheetId";
             var sheetRows = connectionInsurance.QueryFirstOrDefault<(string minRow, string maxRow)>(sqlDistinct, new { _documentId, sheetInfo.TemplateSheetId });
 
@@ -351,7 +338,7 @@ public partial class FactsDecorator : IFactsDecorator
             {
                 CreateYFactsForRow280(sheetInfo, rowInt, yOrdinatesForKeys);
             }
-        }
+        }        
         return 1;
     }
 
@@ -364,7 +351,7 @@ public partial class FactsDecorator : IFactsDecorator
         {
             return;
         }
-        var context = rowFact.ContextNumberId;
+        
         var contextLines = _SqlFunctions.SelectContextLines(rowFact.ContextNumberId);
 
         foreach (var ordinateKey in yOrdinateKeys)
@@ -412,8 +399,8 @@ public partial class FactsDecorator : IFactsDecorator
             newFact.DataTypeUse = newFact.TextValue.Contains("s2c_dim:") ? "E" : "S";
             newFact.FieldOrigin = "K";
             newFact.CellID = 0;
+            // REVIEW: The generated ID is ignored. This call inserts a key fact.
             var x = _SqlFunctions.CreateTemplateSheetFact(newFact, false);
-            Console.Write("y");
         }
         return;
     }
@@ -430,36 +417,8 @@ public partial class FactsDecorator : IFactsDecorator
         return fact;
     }
 
-    private int UpdateRowsForOpenTables(List<SheetInfoType> sheetsInfo)
-    {
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlDistinct = @"
-            SELECT DISTINCT fact.RowSignature
-                FROM TemplateSheetFact fact
-                WHERE
-                  fact.InstanceId= @_documentId AND fact.TemplateSheetId= @templateSheetId
-                GROUP BY fact.RowSignature;
-            ";
-
-        foreach (var sheetInfo in sheetsInfo)
-        {
-            var distinctRowSignatures = connectionInsurance.Query<string>(sqlDistinct, new { _documentId, sheetInfo.TemplateSheetId });
-            var counter = 1;
-            foreach (var distinctRowSignature in distinctRowSignatures)
-            {
-                var row = $"R{counter:D4}";
-                var sqlRow = @"update TemplateSheetFact set Row= @row where TemplateSheetId= @TemplateSheetId AND RowSignature = @RowSignature;";
-                var xx = connectionInsurance.Execute(sqlRow, new { templateSheetId = sheetInfo.TemplateSheetId, rowSignature = distinctRowSignature, row });
-                counter++;
-            }
-
-        }
-
-        return 0;
-
-    }
-
-    private int UpdateTableFactsWithCellRowCols(MTable table)
+ 
+    private int UpdateTableFactsWithCellRowCols(MTable table, ILogger tableLog)
     {
         //****
         //each table has tablecells (with row and col)
@@ -467,6 +426,13 @@ public partial class FactsDecorator : IFactsDecorator
         //assign them  the row(if closed), col of the cell
         //fact dims are found on their contexts (but they do not have row or column)
         //y and z dims are found on the table axis ordinates OR on the table itself 
+        var metadata = Stopwatch.StartNew();
+        var exact = new Stopwatch();
+        var wildcard = new Stopwatch();
+        var duplicates = new Stopwatch();
+        var signatures = new Stopwatch();
+        var updates = new Stopwatch();
+        var updated = 0;
         var count = 0;
         var tableCells = _SqlFunctions.SelectTableCells(table.TableID);
         var allTableDims = _SqlFunctions.SelectTableAxisOrdinateInfo(table.TableID);
@@ -485,6 +451,7 @@ public partial class FactsDecorator : IFactsDecorator
         //*********************************************************************************
         //for each cell of this table, select the fact and update the talbeId,zet, and row/col        
         tableCells = tableCells.Where(cell => !string.IsNullOrEmpty(cell.DatapointSignature)).ToList();
+        metadata.Stop();
         foreach (var tableCell in tableCells)
         {
             var cellSignature = tableCell.DatapointSignature;
@@ -494,8 +461,7 @@ public partial class FactsDecorator : IFactsDecorator
             {
                 var cellMessage = $"Invalid MTableCell :cellId:{tableCell.CellID} , businessCode:{tableCell.BusinessCode}";
                 _logger.Error(cellMessage);
-                throw new Exception(cellMessage);
-                //continue;
+                throw new Exception(cellMessage);                
             }
 
             //*******************************************************
@@ -504,10 +470,12 @@ public partial class FactsDecorator : IFactsDecorator
             //the fact's dims are on the context line . I still use fact.Signature which may have to change
             //Some facts may be associated with two cells. In this case, create a new fact
             //*******************************************************
+            var matching = cellSignature.Contains("(*") ? wildcard : exact;
+            matching.Start();
             var cellFacts = SelectFactsForCellUsingDims(cellSignature);
             cellFacts = cellFacts.Where(cf => cf.FieldOrigin is null).ToList();
-
-            //Console.WriteLine($"Updating facts with zet values and tableId for table: {table.TableID} {tableCell.BusinessCode}   ");
+            matching.Stop();
+            
             foreach (var cellFact in cellFacts)
             {
 
@@ -515,18 +483,19 @@ public partial class FactsDecorator : IFactsDecorator
                 {
                     //this fact is already assigned to another table (two cells with same signature)
                     //therefore create a new fact and assign it to this table (factId= newFactId)
-                    Console.Write("&");
+                    duplicates.Start();
                     cellFact!.FieldOrigin = "D";
                     var newFactId = _SqlFunctions.CreateTemplateSheetFact(cellFact, true);//loose fact without TemplateSheetId                               
+                    duplicates.Stop();
                     cellFact.FactId = newFactId;
                 }
 
 
-                Console.Write(".");
+                signatures.Start();
                 var rowSignature = BuildRowSignature(cellFact!.DataPointSignature, yDims);
                 var zetValues = BuildFactZetValues(cellFact.DataPointSignature, zDims);
                 var currencyValues = BuildFactCurrencyDims(cellFact.DataPointSignature, currencyDims);
-
+                signatures.Stop();
                 cellFact.TableID = table.TableID;
                 cellFact.RowSignature = rowSignature;
                 cellFact.ZetValues = zetValues;
@@ -534,13 +503,20 @@ public partial class FactsDecorator : IFactsDecorator
                 cellFact.Col = cellRowCol.Col;
                 cellFact.Row = cellRowCol.Row;
                 cellFact.CellID = tableCell.CellID;
+                updates.Start();
                 var xx = UpdateCellFact(cellFact);
+                updates.Stop();
+                updated += xx;
                 count++;
 
             }
-            Console.Write("#");
             //tableFacts.AddRange(cellFacts);
         }
+        tableLog.Information(
+            "{TableCode}: {CellCount} cells, {AttemptCount} fact updates attempted, {UpdatedCount} rows affected. Metadata {MetadataMs:N1} ms, exact matching {ExactMs:N1} ms, wildcard matching {WildcardMs:N1} ms, duplicate inserts {DuplicateMs:N1} ms, signatures {SignatureMs:N1} ms, updates {UpdateMs:N1} ms",
+            table.TableCode, tableCells.Count, count, updated, metadata.Elapsed.TotalMilliseconds,
+            exact.Elapsed.TotalMilliseconds, wildcard.Elapsed.TotalMilliseconds, duplicates.Elapsed.TotalMilliseconds,
+            signatures.Elapsed.TotalMilliseconds, updates.Elapsed.TotalMilliseconds);
         return count;
     }
 
@@ -592,7 +568,7 @@ public partial class FactsDecorator : IFactsDecorator
             return "";
         }
 
-        IReadOnlyList<string> readOnlyList = dims.AsReadOnly();
+        IReadOnlyList<string> readOnlyList = dims.AsReadOnly();        
         //var ySignature = string.Join("|", dims); DO NOT use this is very slow
         var ySignature = StringRoutines.JoinStringCreate(readOnlyList, "|");
         return ySignature;
@@ -619,7 +595,7 @@ public partial class FactsDecorator : IFactsDecorator
             return "";
         }
 
-        IReadOnlyList<string> readOnlyList = dims.AsReadOnly();
+        IReadOnlyList<string> readOnlyList = dims.AsReadOnly();        
         //var ySignature = string.Join("|", dims); DO NOT use this is very slow
         var zValues = StringRoutines.JoinStringCreate(readOnlyList, "|");
         return zValues;
@@ -646,8 +622,7 @@ public partial class FactsDecorator : IFactsDecorator
             return "";
         }
 
-        IReadOnlyList<string> readOnlyList = dims.AsReadOnly();
-        //var ySignature = string.Join("|", dims); DO NOT use this is very slow
+        IReadOnlyList<string> readOnlyList = dims.AsReadOnly();        
         var zValues = StringRoutines.JoinStringCreate(readOnlyList, "|");
         return zValues;
 
@@ -670,6 +645,7 @@ public partial class FactsDecorator : IFactsDecorator
         //for normal dims use s2c_dim:SU(s2c_MC:x168), for wild dims use just the DIM 
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
 
+        // REVIEW: The second Contains check is redundant because "(*?" starts with "(*".
         if (!cellSignature.Contains("(*") && !cellSignature.Contains("(*?"))
         {
             var simpleFacts = _SqlFunctions.SelectFactsBySignature(_documentId, cellSignature);
@@ -683,8 +659,6 @@ public partial class FactsDecorator : IFactsDecorator
 
 
         var dims = fullDims.Skip(1);
-
-        List<TemplateSheetFact> factss = new();
 
         var rgxMet = new Regex(@"^MET\((.*?)\)", RegexOptions.Compiled);
         var xbrlCodeFull = fullDims.FirstOrDefault() ?? "";
@@ -712,7 +686,7 @@ public partial class FactsDecorator : IFactsDecorator
 
         var allCellDims = string.Join(",", allCellDimsList.Select(dim => $"'{dim}'"));
 
-        var exclusionFromDimsSQL = allCellDimsList.Any() ? $"AND NOT cl1.Dimension NOT IN ({allCellDims})" : "";
+      
         var mandatoryDimsSQL = mandatoryDimsList.Any() ? $"AND cl1.Dimension IN ({mandatoryDims})" : "";
         var mandatoryExplicitSQL = mandatoryExplicitOnlyList.Any() ? $"AND cl2.Signature IN ({mandatoryExplicitOnlyDims})" : "";
 
@@ -783,6 +757,7 @@ public partial class FactsDecorator : IFactsDecorator
             .ToList();
 
 
+        // REVIEW: This diagnostic list is allocated but never read.
         var temp = fullFacts.Select(ff => ff.DataPointSignature).ToList();
         return fullFacts;
 
@@ -804,15 +779,12 @@ public partial class FactsDecorator : IFactsDecorator
 
         // factSignature: s2c_dim:RM(s2c_TI:x41)|s2c_dim:TA(s2c_AM:x57)
         //cellDim: s2c_dim:AF(*?[79;432;1])
-
-        using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
+        
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
 
 
         //s2c_dim:AF(*?[79;432;1])=> we need the dim "AF" to find the dim (context line) of the fact, and then hierarchy Id=79 to check if the context line  of the fact is in the hierarchy
-        //var cellDimRecord = CellDim.ParseHierarchy(cellDim);
-
-
+        
         var sqlFactDim = @"
 		    select cl.Dimension from TemplateSheetFact fact
 			join ContextLine cl on cl.ContextId=fact.ContextNumberId
@@ -826,69 +798,7 @@ public partial class FactsDecorator : IFactsDecorator
 
     }
 
-    bool IsMemberInHierarchy(int factId, CellDim cellDimRecord)
-    {
-
-        // factSignature: s2c_dim:RM(s2c_TI:x41)|s2c_dim:TA(s2c_AM:x57)
-        //cellDim: s2c_dim:AF(*?[79;432;1])
-
-        using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-
-
-        //s2c_dim:AF(*?[79;432;1])=> we need the dim "AF" to find the dim (context line) of the fact, and then hierarchy Id=79 to check if the context line  of the fact is in the hierarchy
-        //var cellDimRecord = CellDim.ParseHierarchy(cellDim);
-        if (!cellDimRecord.IsValid)
-        {
-            return true;
-        }
-
-
-        var sqlFactDim = @"
-			SELECT cl.DomainAndValue
-            FROM TemplateSheetFact fact 
-            join ContextLine cl on cl.ContextId=fact.ContextNumberId				
-             WHERE 
-                fact.FactId= @FactId
-                and cl.Dimension=@dim  
-            
-        ";
-        var factDomainAndValue = connectionInsurance.QuerySingleOrDefault<string>(sqlFactDim, new { factId, cellDimRecord.Dim });
-        if (factDomainAndValue is null)
-        {
-            return cellDimRecord.IsOptional; //return valid if optional
-        }
-
-        var cellHierarchyId = cellDimRecord.HierarchyId;//79        
-
-
-        //var factMemberCode= matchMember.Groups[1].Value; //x41
-        var sqlSelectHiMembers = @"
-            select hn.HierarchyNodeLabel, mem.MemberCode, mem.*
-                from mHierarchyNode hn
-                join mMember mem on mem.MemberID=hn.MemberID
-                where  HierarchyID=@HierarchyID
-				and MemberXBRLCode =@MemberXbrlCode
-
-        ";
-
-        var memberFound = connectionEiopa.QueryFirstOrDefault<string>(sqlSelectHiMembers, new { HierarchyID = cellHierarchyId, MemberXbrlCode = factDomainAndValue ?? "" });
-
-        return memberFound is not null;
-
-    }
-
-    static string MatchReplacer(Match match)
-    {
-        if (!match.Success)
-        {
-            return match.Value;
-        }
-        var newVal = match.Value.Replace(match.Groups[1].Value, "%");
-        return newVal;
-    }
-
-    private int AssignFactsToSheet280(int tableId, SheetInfoType sh)
+        private int AssignFactsToSheet280(int tableId, SheetInfoType sh)
     {
         using var connection = new SqlConnection(_parameterData.SystemConnectionString);
 
@@ -912,17 +822,9 @@ public partial class FactsDecorator : IFactsDecorator
     }
 
 
-    private void AssignFactsToSheet280Old(int tableId, SheetInfoType sh)
-    {
-        var tableFacts = SelectFactsForTableAndZet(tableId, sh.SheetCodeZet);
-        //***** Assign each fact to ist sheet depending on the zet 
-        foreach (var tableFact in tableFacts)
-        {
-            Console.Write(";");            
-            var cnt = AssignFactToSheet(tableFact.FactId, sh.TemplateSheetId, tableFact.CellID, tableFact.Zet, tableFact.Row, tableFact.Col, tableFact.RowSignature, tableFact.ZetValues, tableFact.CurrencyDim);
-        }
-    }
+    
 
+    
     private int AssignFactToSheet(int factId, int templateSheetId, int cellId, string zet, string row, string col, string rowSignature, string zetValues, string currencyDim)
     {
         //zetvalues has all the zet and zet has the zet for currency or country which do NOT change page
@@ -950,8 +852,7 @@ public partial class FactsDecorator : IFactsDecorator
 
         var sqlKyrTables = @"select * from mTableKyrKeys tk where tk.FK_TableCode is not null";
         var kyrTables = connectionEiopa.Query<MTableKyrKeys>(sqlKyrTables);//S.06.02.01.01       
-        //kyrTables = kyrTables.Where(kt => kt.TableCode.Trim() == "S.06.02.01.01");
-
+        
         foreach (var kyrTable in kyrTables)
         {
             var childSheets = _SqlFunctions.SelectTemplateSheetByTableCodeAllZets(_documentId, kyrTable.TableCode);
@@ -962,7 +863,7 @@ public partial class FactsDecorator : IFactsDecorator
                 {
                     continue;
                 }
-                Console.WriteLine($"Update keys for {masterSheet.SheetTabName}");
+                _logger.Debug("Updating foreign keys for {SheetName}", masterSheet.SheetTabName);
                 var masterFacts = _SqlFunctions.SelectFactsByCol(_documentId, kyrTable.FK_TableCode, childSeet.SheetCodeZet, kyrTable.FK_TableCol);
                 //find the single fact in each row  to get the Foreign key value 'ISIN/CAN...'
                 var childFactsWithForeignKey = _SqlFunctions.SelectFactsByCol(_documentId, kyrTable.TableCode, childSeet.SheetCodeZet, kyrTable.TableCol);
