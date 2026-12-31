@@ -256,6 +256,10 @@ public class FactsCreator(
                     contextLines.Add(ctxTypedLine);
                 }
 
+                DimDom.EnsureUniqueDimensions(
+                    contextLines.Select(line => line.Dimension),
+                    $"XBRL context '{contextXbrlId}'");
+
                 var context = _SqlFunctions.CreateContext(new ContextModel
                 {
                     InstanceId = _documentId,

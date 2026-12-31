@@ -54,6 +54,16 @@ public class DimDom
     {
         Signature = signature;
     }
+    public static void EnsureUniqueDimensions(IEnumerable<string> dimensions, string source)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var dimension in dimensions)
+        {
+            if (!seen.Add(dimension))
+                throw new InvalidDataException($"Duplicate dimension '{dimension}' in {source}.");
+        }
+    }
+
     public static DimDom GetParts(string signature)
     {
         var dimDom = new DimDom(signature);

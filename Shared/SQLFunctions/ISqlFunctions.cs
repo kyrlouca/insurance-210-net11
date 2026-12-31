@@ -41,6 +41,7 @@ public interface ISqlFunctions
     public TemplateSheetFact? SelectFact(int factId);
     public List<TemplateSheetFact> SelectFactsForSheetId(int sheetId);
     public List<TemplateSheetFact> SelectFactsByColAndTextValue(int documentId, string tableCode, string col, string textValue);
+    public List<TemplateSheetFact> SelectFactsForCell(int documentId, CellMatchCriteria criteria);
     public List<TemplateSheetFact> SelectFactsBySignature(int documentId, string signature);
     public List<TemplateSheetFact> SelectFactsByCol(int documentId, string tableCode, string zet, string col);
     public TemplateSheetFact? SelectFactByRowColTableCode(int documentId, string tableCode, string zet, string row, string col);

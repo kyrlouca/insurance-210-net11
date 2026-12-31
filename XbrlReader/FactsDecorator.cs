@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Serilog;
 using Shared.GeneralUtils;
 using Shared.Various;
@@ -184,10 +183,7 @@ public partial class FactsDecorator(
             //**********  if the table is open, update the rows
             if (table.IsOpenTable)
             {
-                foreach (var sheetinfo in sheetsInfo)
-                {
-                    UpdateRowForOpenTables(sheetinfo);
-                }
+                UpdateRowsForOpenTable(table.TableID);
             }
 
             var rowsMs = stage.Elapsed.TotalMilliseconds;
@@ -218,38 +214,37 @@ public partial class FactsDecorator(
         return zetValues;
     }
 
-    private void UpdateRowForOpenTables(SheetInfoType sheetInfo)    
+    private void UpdateRowsForOpenTable(int tableId)
     {
-        //only open tables have row signatures
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
+        const string sql = """
+            ;WITH RankedFacts AS (
+                SELECT [Row], DENSE_RANK() OVER (
+                    PARTITION BY TemplateSheetId ORDER BY RowSignature
+                ) AS RowNumber
+                FROM dbo.TemplateSheetFact
+                WHERE InstanceId = @DocumentId AND TableID = @TableId
+                  AND TemplateSheetId IS NOT NULL AND DATALENGTH(RowSignature) > 0
+            )
+            UPDATE RankedFacts
+            SET [Row] = CONCAT('R', CASE WHEN RowNumber < 10000
+                THEN RIGHT('0000' + CONVERT(varchar(20), RowNumber), 4)
+                ELSE CONVERT(varchar(20), RowNumber) END);
 
+            SELECT s.TemplateSheetId
+            FROM dbo.TemplateSheetInstance AS s
+            WHERE s.InstanceId = @DocumentId AND s.TableID = @TableId
+              AND NOT EXISTS (
+                  SELECT 1 FROM dbo.TemplateSheetFact AS f
+                  WHERE f.TemplateSheetId = s.TemplateSheetId
+                    AND f.InstanceId = @DocumentId AND f.TableID = @TableId
+                    AND DATALENGTH(f.RowSignature) > 0
+              );
+            """;
 
-        var sqlSelect = "select distinct(fact.RowSignature) from TemplateSheetFact fact where fact.InstanceId=@_documentId and fact.TemplateSheetId = @sheetId";
-                var rowSignatures = connectionInsurance.Query<string>(sqlSelect, new { _documentId, sheetId = sheetInfo.TemplateSheetId })
-            .Where(sig => !string.IsNullOrEmpty(sig));
-
-        if (!rowSignatures.Any())
-        {
-            _logger.Warning("No row signatures for sheet {SheetId}", sheetInfo.TemplateSheetId);
-        }
-        
-        if (sheetInfo.TableId == 447)
-        {
-            //S.14.02.01.01 this sheet has two columns combined as row signature;
-        }
-
-        var sqlUpdate = "update TemplateSheetFact set row= @row where InstanceId=@_documentId and TemplateSheetId=@sheetId and RowSignature=@rowSignature";
-        var rowInt = 0;
-        foreach (var rowSignature in rowSignatures)
-        {
-            rowInt++;
-            var row = $"R{rowInt:D4}";        
-            var rowFacts = connectionInsurance.Execute(sqlUpdate, new { _documentId, sheetId = sheetInfo.TemplateSheetId, rowSignature, row });
-            
-        }
-
-        
-
+        using var connection = new SqlConnection(_parameterData.SystemConnectionString);
+        var emptySheets = connection.Query<int>(sql, new { DocumentId = _documentId, TableId = tableId });
+        foreach (var sheetId in emptySheets)
+            _logger.Warning("No row signatures for sheet {SheetId}", sheetId);
     }
 
     private int DeleteExistingSheets()
@@ -324,24 +319,25 @@ public partial class FactsDecorator(
                 continue;
             }
 
-            var sqlDistinct = @"select MIN(fact.Row) as minRow, MAX(fact.Row)  as maxRow from TemplateSheetFact fact where fact.TemplateSheetId= @TemplateSheetId";
-            var sheetRows = connectionInsurance.QueryFirstOrDefault<(string minRow, string maxRow)>(sqlDistinct, new { _documentId, sheetInfo.TemplateSheetId });
+            const string sqlRows = """
+                SELECT DISTINCT [Row]
+                FROM dbo.TemplateSheetFact
+                WHERE InstanceId = @DocumentId AND TemplateSheetId = @TemplateSheetId
+                  AND DATALENGTH(RowSignature) > 0 AND [Row] <> ''
+                ORDER BY [Row];
+                """;
+            var rows = connectionInsurance.Query<string>(sqlRows,
+                new { DocumentId = _documentId, sheetInfo.TemplateSheetId });
 
-            var minRow = string.IsNullOrEmpty(sheetRows.minRow) ? 0 : int.Parse(Regex.Match(sheetRows.minRow, @"\d+").Value);
-            var maxRow = string.IsNullOrEmpty(sheetRows.maxRow) ? 0 : int.Parse(Regex.Match(sheetRows.maxRow, @"\d+").Value);
-
-            foreach (var rowInt in Enumerable.Range(minRow, maxRow))
-            {
-                CreateYFactsForRow280(sheetInfo, rowInt, yOrdinatesForKeys);
-            }
+            foreach (var row in rows)
+                CreateYFactsForRow280(sheetInfo, row, yOrdinatesForKeys);
         }        
         return 1;
     }
 
-    private void CreateYFactsForRow280(SheetInfoType sheetInfo, int rowInt, IEnumerable<TableAxisOrdinateInfoModel> yOrdinateKeys)
+    private void CreateYFactsForRow280(SheetInfoType sheetInfo, string row, IEnumerable<TableAxisOrdinateInfoModel> yOrdinateKeys)
     {
         //get the keys value from the domain of the context line. (for optional keys use the default member if no ctx)
-        var row = $"R{rowInt:D4}";
         var rowFact = SelectRowFirstFact(sheetInfo.TemplateSheetId, row);
         if (rowFact is null)
         {
@@ -435,14 +431,13 @@ public partial class FactsDecorator(
 
         var yDims = allTableDims
            .Where(ord => ord.AxisOrientation == "Y" && (ord.IsRowKey || ord.OptionalKey) && ord.IsOpenAxis)
-           .Select(dd => DimDom.GetParts(dd.Signature).Dim).ToList();
+           .Select(dd => DimDom.GetParts(dd.Signature).Dim).ToHashSet(StringComparer.Ordinal);
 
         var zDims = allTableDims
             .Where(ord => ord.AxisOrientation == "Z")
-            .Select(dd => DimDom.GetParts(dd.Signature).Dim).ToList();
+            .Select(dd => DimDom.GetParts(dd.Signature).Dim).ToHashSet(StringComparer.Ordinal);
 
-        var currenciesAndCountryDims = new List<string>() { "OC", "CU" };
-        var currencyDims = zDims.Where(zd => currenciesAndCountryDims.Contains(zd)).ToList();
+        var dimensions = new TableDimensions(yDims, zDims);
 
         //*********************************************************************************
         //for each cell of this table, select the fact and update the talbeId,zet, and row/col        
@@ -466,10 +461,10 @@ public partial class FactsDecorator(
             //the fact's dims are on the context line . I still use fact.Signature which may have to change
             //Some facts may be associated with two cells. In this case, create a new fact
             //*******************************************************
-            var matching = cellSignature.Contains("(*") ? wildcard : exact;
+            var criteria = CellMatchCriteria.Parse(cellSignature);
+            var matching = criteria.HasWildcard ? wildcard : exact;
             matching.Start();
-            var cellFacts = SelectFactsForCellUsingDims(cellSignature);
-            cellFacts = cellFacts.Where(cf => cf.FieldOrigin is null).ToList();
+            var cellFacts = _SqlFunctions.SelectFactsForCell(_documentId, criteria);
             matching.Stop();
             
             foreach (var cellFact in cellFacts)
@@ -488,14 +483,9 @@ public partial class FactsDecorator(
 
 
                 signatures.Start();
-                var rowSignature = BuildRowSignature(cellFact!.DataPointSignature, yDims);
-                var zetValues = BuildFactZetValues(cellFact.DataPointSignature, zDims);
-                var currencyValues = BuildFactCurrencyDims(cellFact.DataPointSignature, currencyDims);
+                cellFact.AssignDimensionSignatures(dimensions);
                 signatures.Stop();
                 cellFact.TableID = table.TableID;
-                cellFact.RowSignature = rowSignature;
-                cellFact.ZetValues = zetValues;
-                cellFact.CurrencyDim = currencyValues;
                 cellFact.Col = cellRowCol.Col;
                 cellFact.Row = cellRowCol.Row;
                 cellFact.CellID = tableCell.CellID;
@@ -549,254 +539,7 @@ public partial class FactsDecorator(
 
 
     }
-    private static string BuildRowSignature(string signature, IEnumerable<string> yDims)
-    {
-        if (string.IsNullOrEmpty(signature))
-        {
-            return "";
-        }
-        //build the row signature using only the ydims
-        var dims = signature.Split("|", StringSplitOptions.RemoveEmptyEntries)
-            .Where(dim => yDims.Contains(GetDimValue(dim)))
-            .Order()
-            .ToList();
-
-        if (!dims.Any())
-        {
-            return "";
-        }
-
-        IReadOnlyList<string> readOnlyList = dims.AsReadOnly();        
-        //var ySignature = string.Join("|", dims); DO NOT use this is very slow
-        var ySignature = StringRoutines.JoinStringCreate(readOnlyList, "|");
-        return ySignature;
-
-        static string GetDimValue(string input)
-        {
-            var rgx = new Regex(@"^s2c_dim:(\w\w)\(");
-            Match match = rgx.Match(input);
-            return match.Success ? match.Groups[1].Value : "";
-        }
-    }
-
-
-    private static string BuildFactZetValues(string signature, IEnumerable<string> zDims)
-    {
-        //build the row signature using only the ydims
-        var dims = signature.Split("|", StringSplitOptions.RemoveEmptyEntries)
-            .Where(dim => zDims.Contains(GetDimValue(dim)))
-            .Order()
-            .ToList();
-
-        if (!dims.Any())
-        {
-            return "";
-        }
-
-        IReadOnlyList<string> readOnlyList = dims.AsReadOnly();        
-        //var ySignature = string.Join("|", dims); DO NOT use this is very slow
-        var zValues = StringRoutines.JoinStringCreate(readOnlyList, "|");
-        return zValues;
-
-        static string GetDimValue(string input)
-        {
-            var rgx = new Regex(@"^s2c_dim:(\w\w)\(");
-            Match match = rgx.Match(input);
-            return match.Success ? match.Groups[1].Value : "";
-        }
-    }
-
-
-    private static string BuildFactCurrencyDims(string signature, IEnumerable<string> zDims)
-    {
-        //build the row signature using only the ydims
-        var dims = signature.Split("|", StringSplitOptions.RemoveEmptyEntries)
-            .Where(dim => zDims.Contains(GetDimValue(dim)))
-            .Order()
-            .ToList();
-
-        if (!dims.Any())
-        {
-            return "";
-        }
-
-        IReadOnlyList<string> readOnlyList = dims.AsReadOnly();        
-        var zValues = StringRoutines.JoinStringCreate(readOnlyList, "|");
-        return zValues;
-
-        static string GetDimValue(string input)
-        {
-            var rgx = new Regex(@"^s2c_dim:(\w\w)\(");
-            Match match = rgx.Match(input);
-            return match.Success ? match.Groups[1].Value : "";
-        }
-    }
-
-
-
-
-    private List<TemplateSheetFact> SelectFactsForCellUsingDims(string cellSignature)
-    {
-        //MET(s2md_met:ei2426)|s2c_dim:MP(*)|s2c_dim:NF(*)|s2c_dim:PX(*)|s2c_dim:SU(s2c_MC:x168)|s2c_dim:UI(*)|s2c_dim:VC(*?[481;1655;1])|s2c_dim:XA(*)
-        //MET(s2md_met:ei2426)|s2c_dim:MP(ID:)|s2c_dim:NF(ID:SH)|s2c_dim:PX(ID:)|s2c_dim:SU(s2c_MC:x168)|s2c_dim:UI(ID:CAU/INST/XT72-PIRAEUS BANK S.A.-EUR-Shareholders' funds-SH-Neither unit-linked nor index-linked)|s2c_dim:XA(NB:13)
-        //Select fact which has dims (via context) that are exact, wild, and NOT exists any other
-        //for normal dims use s2c_dim:SU(s2c_MC:x168), for wild dims use just the DIM 
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-
-        // REVIEW: The second Contains check is redundant because "(*?" starts with "(*".
-        if (!cellSignature.Contains("(*") && !cellSignature.Contains("(*?"))
-        {
-            var simpleFacts = _SqlFunctions.SelectFactsBySignature(_documentId, cellSignature);
-            return simpleFacts;
-        }
-
-
-
-        List<string> fullDims = cellSignature
-            .Split("|").ToList();
-
-
-        var dims = fullDims.Skip(1);
-
-        var rgxMet = new Regex(@"^MET\((.*?)\)", RegexOptions.Compiled);
-        var xbrlCodeFull = fullDims.FirstOrDefault() ?? "";
-        var xbrlCodeMatch = rgxMet.Match(xbrlCodeFull);
-        var xbrlCode = xbrlCodeMatch.Success ? xbrlCodeMatch.Groups[1].Value : "";
-
-
-        var mandatoryExplicitOnlyList = dims
-                        .Where(dim => !dim.Contains('*') && !dim.Contains('?'))
-                        .OrderBy(dim => dim);
-
-        var mandatoryDimsList = dims
-                        .Where(dim => !dim.Contains('?'))
-                        .Select(dim => ToJustDim(dim))
-                        .OrderBy(dim => dim);
-
-        var allCellDimsList = dims
-                        .Select(dim => ToJustDim(dim))
-                        .OrderBy(dim => dim).ToList();
-
-
-
-        var mandatoryExplicitOnlyDims = string.Join(",", mandatoryExplicitOnlyList.Select(dim => $"'{dim}'"));
-        var mandatoryDims = string.Join(",", mandatoryDimsList.Select(dim => $"'{dim}'"));
-
-        var allCellDims = string.Join(",", allCellDimsList.Select(dim => $"'{dim}'"));
-
-      
-        var mandatoryDimsSQL = mandatoryDimsList.Any() ? $"AND cl1.Dimension IN ({mandatoryDims})" : "";
-        var mandatoryExplicitSQL = mandatoryExplicitOnlyList.Any() ? $"AND cl2.Signature IN ({mandatoryExplicitOnlyDims})" : "";
-
-        //do not look for optinal, but check that there are no fact dims not specified in  celldims (Alldims)        
-        var mandatoryExplicitCount = mandatoryExplicitOnlyList.Count();
-        var mandatoryCount = mandatoryDimsList.Count();
-
-        var sqlSelectWithoutMandatory = @"
-                SELECT fact.FactId
-                  FROM TemplateSheetFact fact                
-                  WHERE
-                    fact.InstanceId = @documentId
-                  AND fact.XBRLCode = @xbrlCode                    			  
-        ";
-
-        var sqlSelectWithOnlyMandatory = @$"
-           
-                  SELECT DISTINCT fact.FactId
-                  FROM TemplateSheetFact fact
-                  INNER JOIN ContextLine cl1 ON cl1.ContextId = fact.ContextNumberId
-                  WHERE
-                    fact.InstanceId = @documentId
-                    AND fact.XBRLCode = @xbrlCode                    
-                    {mandatoryDimsSQL}
-                  GROUP BY FactId
-                  HAVING COUNT(*) = {mandatoryCount}           
-            
-            ";
-
-
-        var sqlSelectWithExact = @$"
-           WITH f1 AS (
-                  SELECT DISTINCT fact.FactId
-                  FROM TemplateSheetFact fact
-                  INNER JOIN ContextLine cl1 ON cl1.ContextId = fact.ContextNumberId
-                  WHERE
-                    fact.InstanceId = @documentId
-                    AND fact.XBRLCode = @xbrlCode                    
-                    {mandatoryDimsSQL}
-                  GROUP BY FactId
-                  HAVING COUNT(*) = {mandatoryCount}
-                )
-                SELECT f2.FactId
-                FROM TemplateSheetFact f2
-                INNER JOIN f1 ON f1.FactId = f2.FactId
-                INNER JOIN ContextLine cl2 ON cl2.ContextId = f2.ContextNumberId
-                WHERE 1=1
-                  {mandatoryExplicitSQL}
-                GROUP BY f2.FactId
-                HAVING COUNT(*) = {mandatoryExplicitCount};
-            
-            ";
-
-
-
-
-        var sqlSelect = mandatoryExplicitCount > 0 ? sqlSelectWithExact
-                        : mandatoryCount > 0 ? sqlSelectWithOnlyMandatory
-                        : sqlSelectWithoutMandatory;
-
-        var facts1 = connectionInsurance.Query<int>(sqlSelect, new { documentId = _documentId, xbrlCode }).ToList();
-
-
-        var fullFacts = facts1
-            .Where(factId => IsFactDimInCellDims(factId, allCellDimsList))
-            .Select(factId => _SqlFunctions.SelectFact(factId))
-            .Where(f => f is not null)
-            .ToList();
-
-
-        // REVIEW: This diagnostic list is allocated but never read.
-        var temp = fullFacts.Select(ff => ff.DataPointSignature).ToList();
-        return fullFacts;
-
-
-
-
-        string ToJustDim(string dimSignature)
-        {
-            //s2c_dim:BL(s2c_LB:x145)=> BL
-            var rgxJustDim = new Regex(@"^s2c_dim:(\w\w)\(.*?\)", RegexOptions.Compiled);
-            var matchJustDim = rgxJustDim.Match(dimSignature);
-            return matchJustDim.Success ? matchJustDim.Groups[1].Value : "";
-        }
-    }
-
-
-    bool IsFactDimInCellDims(int factId, List<string> cellDims)
-    {
-
-        // factSignature: s2c_dim:RM(s2c_TI:x41)|s2c_dim:TA(s2c_AM:x57)
-        //cellDim: s2c_dim:AF(*?[79;432;1])
-        
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-
-
-        //s2c_dim:AF(*?[79;432;1])=> we need the dim "AF" to find the dim (context line) of the fact, and then hierarchy Id=79 to check if the context line  of the fact is in the hierarchy
-        
-        var sqlFactDim = @"
-		    select cl.Dimension from TemplateSheetFact fact
-			join ContextLine cl on cl.ContextId=fact.ContextNumberId
-			where FactId=@FactId            
-        ";
-        var factDims = connectionInsurance.Query<string>(sqlFactDim, new { factId });
-
-        bool isAllContained = factDims.All(item => cellDims.Contains(item));
-
-        return isAllContained;
-
-    }
-
-        private int AssignFactsToSheet280(int tableId, SheetInfoType sh)
+    private int AssignFactsToSheet280(int tableId, SheetInfoType sh)
     {
         using var connection = new SqlConnection(_parameterData.SystemConnectionString);
 

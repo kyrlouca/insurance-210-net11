@@ -3,10 +3,11 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Shared.GeneralUtils;
 using Shared.Various;
 
-public class TemplateSheetFact
+public partial class TemplateSheetFact
 {
     public int FactId { get; set; }
     public int TemplateSheetId { get; set; }
@@ -76,6 +77,41 @@ public class TemplateSheetFact
         string.IsNullOrWhiteSpace(contextSignature)
             ? $"MET({xbrlCode})"
             : $"MET({xbrlCode})|{contextSignature}";
+
+    [GeneratedRegex(@"^s2c_dim:(\w\w)\(")]
+    private static partial Regex DimensionCodeRegex();
+
+    public void AssignDimensionSignatures(TableDimensions dimensions)
+    {
+        List<string> rows = [];
+        List<string> zets = [];
+        List<string> currencies = [];
+
+        foreach (var part in DataPointSignature.Split('|', StringSplitOptions.RemoveEmptyEntries).Order())
+        {
+            var match = DimensionCodeRegex().Match(part);
+            if (!match.Success)
+                continue;
+
+            var code = match.Groups[1].Value;
+            if (dimensions.YDims.Contains(code))
+                rows.Add(part);
+
+            if (dimensions.ZDims.Contains(code))
+            {
+                zets.Add(part);
+                if (code is "OC" or "CU")
+                    currencies.Add(part);
+            }
+        }
+
+        RowSignature = Join(rows);
+        ZetValues = Join(zets);
+        CurrencyDim = Join(currencies);
+
+        static string Join(List<string> parts) =>
+            parts.Count == 0 ? "" : StringRoutines.JoinStringCreate(parts, "|");
+    }
 
     public void ConvertTextValue()
     {

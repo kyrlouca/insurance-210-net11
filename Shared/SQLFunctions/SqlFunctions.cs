@@ -836,6 +836,67 @@ public class SqlFunctions : ISqlFunctions
         var result = connectionEiopa.QueryFirstOrDefault<MTableKyrKeys>(sqlTable, new { tableCode });
         return result;
     }
+    public List<TemplateSheetFact> SelectFactsForCell(int documentId, CellMatchCriteria criteria)
+    {
+        if (!criteria.HasWildcard)
+            return SelectFactsBySignature(documentId, criteria.Signature)
+                .Where(fact => fact.FieldOrigin is null).ToList();
+
+        // Both result sets use the same candidates. Keep the existing count-based matching rules.
+        const string sql = """
+            DECLARE @Candidates TABLE (FactId int PRIMARY KEY, ContextId int NULL);
+
+            INSERT INTO @Candidates (FactId, ContextId)
+            SELECT f.FactId, f.ContextNumberId
+            FROM dbo.TemplateSheetFact AS f
+            WHERE f.InstanceId = @DocumentId
+              AND f.XBRLCode = @XbrlCode
+              AND f.FieldOrigin IS NULL
+              AND (@MandatoryCount = 0 OR (
+                  SELECT COUNT(*) FROM dbo.ContextLine AS cl
+                  WHERE cl.ContextId = f.ContextNumberId
+                    AND cl.Dimension IN @MandatoryDimensions
+              ) = @MandatoryCount)
+              AND (@ExplicitCount = 0 OR (
+                  SELECT COUNT(*) FROM dbo.ContextLine AS cl
+                  WHERE cl.ContextId = f.ContextNumberId
+                    AND cl.Signature IN @ExplicitSignatures
+              ) = @ExplicitCount);
+
+            SELECT c.FactId, cl.Dimension
+            FROM @Candidates AS c
+            JOIN dbo.ContextLine AS cl ON cl.ContextId = c.ContextId;
+
+            SELECT f.*
+            FROM @Candidates AS c
+            JOIN dbo.TemplateSheetFact AS f ON f.FactId = c.FactId;
+            """;
+
+        using var connection = new SqlConnection(_parameterData.SystemConnectionString);
+        using var results = connection.QueryMultiple(sql, new
+        {
+            DocumentId = documentId,
+            criteria.XbrlCode,
+            criteria.MandatoryDimensions,
+            MandatoryCount = criteria.MandatoryDimensions.Count,
+            criteria.ExplicitSignatures,
+            ExplicitCount = criteria.ExplicitSignatures.Count
+        });
+
+        // SQL collations may ignore case or trailing spaces. Preserve the ordinal C# check.
+        var allowed = criteria.AllowedDimensions.ToHashSet(StringComparer.Ordinal);
+        HashSet<int> excluded = [];
+        foreach (var (factId, dimension) in results.Read<(int, string?)>(buffered: false))
+        {
+            if (dimension is null || !allowed.Contains(dimension))
+                excluded.Add(factId);
+        }
+
+        return results.Read<TemplateSheetFact>(buffered: false)
+            .Where(fact => !excluded.Contains(fact.FactId))
+            .ToList();
+    }
+
     public List<TemplateSheetFact> SelectFactsBySignature(int documentId, string signature)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
