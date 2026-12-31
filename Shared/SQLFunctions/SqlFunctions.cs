@@ -155,6 +155,22 @@ public partial class SqlFunctions : ISqlFunctions
         return doc;
     }
 
+    public int CreateDocInstance(DocInstance document)
+    {
+        using var connection = new SqlConnection(_parameterData.SystemConnectionString);
+        const string sql = """
+            INSERT INTO DocInstance
+                (PensionFundId, UserId, ModuleCode, ApplicableYear, ApplicableQuarter,
+                 ModuleId, FileName, CurrencyBatchId, Status, EiopaVersion)
+            VALUES
+                (@PensionFundId, @UserId, @ModuleCode, @ApplicableYear, @ApplicableQuarter,
+                 @ModuleId, @FileName, @CurrencyBatchId, @Status, @EiopaVersion);
+            SELECT CAST(SCOPE_IDENTITY() AS int);
+            """;
+
+        return connection.QuerySingle<int>(sql, document);
+    }
+
     public IEnumerable<DocInstance> SelectDocInstances(int fundId, string moduleCode, int ApplicableYear, int ApplicableQuarter)
     {
         var sqlGetDocument = @"

@@ -15,6 +15,7 @@ public interface ISqlFunctions
     public int K_UpdateForeignKeys(int templateSheetId, string row, string rowForeign);
 
     public void CreateTransactionLog(MessageType messageType, string message);
+    int CreateDocInstance(DocInstance document);
     DocInstance? SelectDocInstance(int documentId);
     public void UpdateDocumentStatus(int documentId, string status);
     public IEnumerable<DocInstance> SelectDocInstances(int fundId, string moduleCode, int ApplicableYear, int ApplicableQuarter);

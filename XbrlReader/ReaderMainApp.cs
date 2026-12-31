@@ -8,6 +8,16 @@ using System.Reflection.Metadata;
 public class ReaderMainApp : IReaderMainApp
 {
 
+    // Development only. Production always runs all four stages.
+    private const bool RunHandleExistingDocuments = true;
+    private const bool RunCreateLooseFacts = true;
+    private const bool RunDecorateFacts = true;
+    private const bool RunCombinedSheets = true;
+
+    // Used when skipping loose fact creation in development.
+    private const int DebugDocumentId = 314;
+    private const bool UseDebugFilingIndicators = false;
+
     private readonly IParameterHandler _parameterHandler;
     private ParameterData _parameterData = new();
     private readonly ILogger _logger;
@@ -50,11 +60,11 @@ public class ReaderMainApp : IReaderMainApp
         }
 
         //*****************************************************************************
-        var _documentId = 314; //set this when debugging. when you avoid to CreateLooseFacts
+        var _documentId = _parameterData.IsDevelop ? DebugDocumentId : 0;
         //*****************************************************************************
         var filingsSubmitted = new List<string>();
         //ONLY ENTER below FOR DUBUG
-        if (_parameterData.IsDevelop && 1 != 1)
+        if (_parameterData.IsDevelop && UseDebugFilingIndicators)
         {
             //only if debugging and not creating loose facts
             filingsSubmitted = new List<string>() {
@@ -101,7 +111,7 @@ public class ReaderMainApp : IReaderMainApp
 
 
         //delete existing documents
-        if (!_parameterData.IsDevelop || 1 == 1)
+        if (!_parameterData.IsDevelop || RunHandleExistingDocuments)
             {
             var (isHandleSuccess, handleMessage) = _factsCreator.HandleExistingDocuments();
             if (!isHandleSuccess)
@@ -113,17 +123,26 @@ public class ReaderMainApp : IReaderMainApp
         }
 
         //create loose facts
-        if (!_parameterData.IsDevelop || 1 == 1)
+        if (!_parameterData.IsDevelop || RunCreateLooseFacts)
         {
-            (_documentId, filingsSubmitted) = _factsCreator.CreateLooseFacts();
+            var document = _factsCreator.ReadAndValidateDocument();
+            if (document is null)
+                return 1;
+
+            _documentId = _SqlFunctions.CreateDocInstance(document.Instance);
             if (_documentId == 0)
             {
+                var error = $"Cannot create document for fund {_parameterData.FundId}, year {_parameterData.ApplicableYear}, quarter {_parameterData.ApplicableQuarter}";
+                _logger.Error(error);
+                _SqlFunctions.CreateTransactionLog(MessageType.ERROR, error);
                 return 1;
             }
+
+            filingsSubmitted = _factsCreator.CreateLooseFacts(_documentId, document);
         }
 
         //decorate facts and assign to sheets
-        if (!_parameterData.IsDevelop || 1 == 1)
+        if (!_parameterData.IsDevelop || RunDecorateFacts)
         {
             var res = _factsDecorator.DecorateFactsAndAssignToSheets(_documentId, filingsSubmitted);
             if (res != 0)
@@ -132,7 +151,7 @@ public class ReaderMainApp : IReaderMainApp
             }
         }
 
-        if (!_parameterData.IsDevelop || 1 == 1)
+        if (!_parameterData.IsDevelop || RunCombinedSheets)
         {
             var cnt = _combinedS62Services.K_UpdateDocumentForeignKeys(_documentId);
             Console.WriteLine("Create Sheet S.06.02.01.99");
@@ -150,6 +169,13 @@ public class ReaderMainApp : IReaderMainApp
 
         }
 
+
+        if (_parameterData.IsDevelop &&
+            !(RunHandleExistingDocuments && RunCreateLooseFacts && RunDecorateFacts && RunCombinedSheets))
+        {
+            _logger.Information("Partial development run finished for document {DocumentId}. Skipped final status update.", _documentId);
+            return 0;
+        }
 
         _SqlFunctions.UpdateDocumentStatus(_documentId, "L");
         var message = $"Xbrl Document Loaded Successfully:DocumentId= {_documentId}";

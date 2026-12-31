@@ -1,15 +1,13 @@
-﻿using System.Xml.Linq;
+﻿using Shared.DataModels;
+using System.Xml.Linq;
 
-namespace XbrlReader
+namespace XbrlReader;
+
+public sealed record ValidatedXbrlDocument(XElement Root, DocInstance Instance);
+
+public interface IFactsCreator
 {
-	public interface IFactsCreator
-	{
-		XElement RootNode { get; }
-
-
-		(int, List<string>) CreateLooseFacts();
-        
-		public (bool success, string message) HandleExistingDocuments();
-
-    }
+    (bool success, string message) HandleExistingDocuments();
+    ValidatedXbrlDocument? ReadAndValidateDocument();
+    List<string> CreateLooseFacts(int documentId, ValidatedXbrlDocument document);
 }

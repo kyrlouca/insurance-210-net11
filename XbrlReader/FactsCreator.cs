@@ -27,19 +27,14 @@ public class FactsCreator(
     ISqlFunctions commonRoutines) : IFactsCreator
 {
 
-    private readonly IParameterHandler _parameterHandler = parametersHandler;
-    ParameterData _parameterData = new();
+    private readonly ParameterData _parameterData = parametersHandler.GetParameterData();
     private readonly ILogger _logger = logger;
     private readonly ISqlFunctions _SqlFunctions = commonRoutines;
+    private MModule? _module;
 
+    private MModule? GetModule() =>
+        _module ??= _SqlFunctions.SelectModuleByCode(_parameterData.ModuleCode);
 
-    MModule _mModule = new();
-    XDocument? _xmlDoc;
-    private readonly DocInstance? _docInstance;
-    private int _documentId = 0;
-    private FundModel? _fund;
-
-    public XElement? RootNode { get; private set; }
     readonly XNamespace xbrli = "http://www.xbrl.org/2003/instance";
     readonly XNamespace xbrldi = "http://xbrl.org/2006/xbrldi";
     readonly XNamespace xlink = "http://www.w3.org/1999/xlink";
@@ -50,9 +45,8 @@ public class FactsCreator(
 
     public (bool success, string message) HandleExistingDocuments()
     {
-        _parameterData = _parameterHandler.GetParameterData();
-        _mModule = _SqlFunctions.SelectModuleByCode(_parameterData.ModuleCode) ?? new();
-            if(_mModule.ModuleID==0) { 
+        if (GetModule() is not { ModuleID: not 0 })
+        {
             var message = $"Module code {_parameterData.ModuleCode} NOT found";
             _logger.Error(message);
             return (false, message);
@@ -84,9 +78,15 @@ public class FactsCreator(
     }
 
 
-    public (int, List<string>) CreateLooseFacts()
+    public ValidatedXbrlDocument? ReadAndValidateDocument()
     {
-
+        if (GetModule() is not { ModuleID: not 0 } module)
+        {
+            var error = $"Module code {_parameterData.ModuleCode} NOT found";
+            _logger.Error(error);
+            _SqlFunctions.CreateTransactionLog(MessageType.ERROR, error);
+            return null;
+        }
 
         var fund = _SqlFunctions.SelectFund(_parameterData.FundId);
         if (fund is null)
@@ -94,79 +94,76 @@ public class FactsCreator(
             var messagex = $"fund {_parameterData.FundId} NOT found";
             _logger.Error(messagex);
             _SqlFunctions.CreateTransactionLog(MessageType.ERROR, messagex);
-            return (0, new List<string>());
+            return null;
         }
-        _fund = fund;
 
-
-        //Parse an xbrl file and create on object of the class which has the contexts, facts, etc
-        //However, with the new design design, contexts and facts are saved in memory tables and NOT in data structures            		
-        var message = "";
         var (parseValid, parseMessage, parsexmlDoc) = ParseXmlFile();
         if (!parseValid)
         {
             _logger.Error(parseMessage);
             _SqlFunctions.CreateTransactionLog(MessageType.ERROR, parseMessage);
-            return (0, new List<string>());
+            return null;
         }
-        _xmlDoc = parsexmlDoc!;
-
-        var RootNode = _xmlDoc.Root;
-        var reference = RootNode?.Element(link + "schemaRef")?.Attribute(xlink + "href")?.Value ?? "N?F";
+        var xml = parsexmlDoc!;
+        var root = xml.Root!;
+        var reference = root?.Element(link + "schemaRef")?.Attribute(xlink + "href")?.Value ?? "N?F";
 
 
         var moduleCodeXbrl = RegexUtils.GetRegexSingleMatch(@"http.*mod\/(\w*)", reference);
         Console.WriteLine($"Opened Xblrl=>  Module: {moduleCodeXbrl} ");
-        if (moduleCodeXbrl != _mModule.ModuleCode)
+        if (moduleCodeXbrl != module.ModuleCode)
         {
-            var moduleMessage = @$"The Module Code in the Xbrl file is ""{moduleCodeXbrl}"" instead of ""{_mModule.ModuleCode}""";
+            var moduleMessage = @$"The Module Code in the Xbrl file is ""{moduleCodeXbrl}"" instead of ""{module.ModuleCode}""";
             _logger.Error(moduleMessage);
             _SqlFunctions.CreateTransactionLog(MessageType.ERROR, moduleMessage);
-            return (0, new List<string>());
+            return null;
         }
 
-        var (isValidReferenceDate, referenceMessage) = IsValidReferenceDate();
+        var (isValidReferenceDate, referenceMessage) = IsValidReferenceDate(xml, fund);
         if (!isValidReferenceDate)
         {
             _logger.Error(referenceMessage);
             _SqlFunctions.CreateTransactionLog(MessageType.ERROR, referenceMessage);
-            return (0, new List<string>());
+            return null;
         }
 
-        var fundLei = GetXmlElementFromXbrl(_xmlDoc, "si1899");
+        var fundLei = GetXmlElementFromXbrl(xml, "si1899");
         var fundFromDb = GetDbFundByLei(fundLei);
         if (fundFromDb == null || fundFromDb.FundId != _parameterData.FundId)
         {
-            message = $"The license number is incorrect:{fundLei}";
+            var message = $"The license number is incorrect:{fundLei}";
             _logger.Error(message);
             _SqlFunctions.CreateTransactionLog(MessageType.ERROR, message);
-            return (0, new List<string>());
+            return null;
         }
 
-        ///////////////////////////
-        //*************************
-        //Create the document to attache the facts (no sheets yet) and get the documentId to be used in the facts
-        //Then Start creating facts
-        //*************************
-        _documentId = CreateDocInstanceInDb();
-        if (_documentId == 0)
+        var doc = new DocInstance()
         {
-            message = $"Cannot Create DocInstance for: {_parameterData.FundId} year:{_parameterData.ApplicableYear} quarter:{_parameterData.ApplicableQuarter} ";
-            Console.WriteLine(message);
-            _logger.Error(message);
-            _SqlFunctions.CreateTransactionLog(MessageType.ERROR, message);
-            return (0, new List<string>());
-        }
+            PensionFundId = _parameterData.FundId,
+            UserId = _parameterData.UserId,
+            ModuleCode = _parameterData.ModuleCode,
+            ApplicableYear = _parameterData.ApplicableYear,
+            ApplicableQuarter = _parameterData.ApplicableQuarter,
+            ModuleId = module.ModuleID,
+            FileName = _parameterData.FileName,
+            CurrencyBatchId = _parameterData.CurrencyBatchId,
+            Status = "P",
+            EiopaVersion = _parameterData.EiopaVersion,
+        };
+        return new ValidatedXbrlDocument(root, doc);
+    }
 
-
+    public List<string> CreateLooseFacts(int documentId, ValidatedXbrlDocument document)
+    {
+        var root = document.Root;
         var filingsSubmitted = LoadValidFilingIndicators();
         Console.WriteLine("filing Indicators");
 
         Console.WriteLine("\nCreate Units");
         var units = LoadUnits();
 
-        var log = _logger.ForContext("DocumentId", _documentId);
-        log.Information("Starting context and fact processing for document {DocumentId}", _documentId);
+        var log = _logger.ForContext("DocumentId", documentId);
+        log.Information("Starting context and fact processing for document {DocumentId}", documentId);
         var totalTimer = Stopwatch.StartNew();
         var contextTimer = Stopwatch.StartNew();
         var contexts = AddContexts();
@@ -180,20 +177,20 @@ public class FactsCreator(
         
         totalTimer.Stop();
         log.Information("Document {DocumentId} contexts, metrics and facts took {TotalSeconds:F2} s",
-            _documentId, totalTimer.Elapsed.TotalSeconds);
+            documentId, totalTimer.Elapsed.TotalSeconds);
 
         //DeleteContexts();
-        return (_documentId, filingsSubmitted);
+        return filingsSubmitted;
 
         List<string> LoadValidFilingIndicators() =>
-            RootNode.Element(findNs + "fIndicators")?
+            root.Element(findNs + "fIndicators")?
                 .Elements(findNs + "filingIndicator")
                 .Where(fi => fi.Attribute(findNs + "filed")?.Value != "false")
                 .Select(fi => fi.Value)
                 .ToList() ?? throw new InvalidDataException("Missing XBRL filing indicators (fIndicators).");
 
         Dictionary<string, string> LoadUnits() =>
-            RootNode.Elements(xbrli + "unit")
+            root.Elements(xbrli + "unit")
                 .ToDictionary(
                     unit => unit.Attribute("id")!.Value,
                     unit => unit.Element(xbrli + "measure")!.Value,
@@ -203,7 +200,7 @@ public class FactsCreator(
         {
             var contextsById = new Dictionary<string, ContextModel>(StringComparer.Ordinal);
 
-            var contextElements = RootNode.Elements(xbrli + "context");
+            var contextElements = root.Elements(xbrli + "context");
             foreach (var contextElement in contextElements)
             {
 
@@ -262,7 +259,7 @@ public class FactsCreator(
 
                 var context = _SqlFunctions.CreateContext(new ContextModel
                 {
-                    InstanceId = _documentId,
+                    InstanceId = documentId,
                     ContextXbrlId = contextXbrlId,
                     Signature = string.Join("|", contextLines.Select(line => line.Signature).Order())
                 });
@@ -287,7 +284,7 @@ public class FactsCreator(
         void DeleteContexts()
         {
             using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-            connectionInsurance.Execute("Delete from Context where InstanceId= @_documentId", new { _documentId });
+            connectionInsurance.Execute("Delete from Context where InstanceId= @documentId", new { documentId });
         }
 
         void AddFacts(IReadOnlyDictionary<string, ContextModel> contextsById)
@@ -311,7 +308,7 @@ public class FactsCreator(
             //XbuFact.Contexts = Contexts; //it is a static property used by facts in all template Sheets
             //XbuFact.Units = Units; //it is a static property used by facts in all template Sheets
             var count = 0;
-            var factElements = RootNode.Elements().Where(el => el.Name.Namespace == metFactNs).ToList();
+            var factElements = root.Elements().Where(el => el.Name.Namespace == metFactNs).ToList();
             foreach (var fe in factElements)
             {
                 // <s2md_met:mi503 contextRef="BLx119" decimals="2" unitRef="u">169866295.22</s2md_met:mi503>
@@ -348,7 +345,7 @@ public class FactsCreator(
 
                 var newFact = new TemplateSheetFact
                 {
-                    InstanceId = _documentId,
+                    InstanceId = documentId,
                     Row = "",
                     Col = "",
                     Zet = "",
@@ -491,9 +488,9 @@ public class FactsCreator(
     
 
 
-    private (bool isValid, string message) IsValidReferenceDate()
+    private (bool isValid, string message) IsValidReferenceDate(XDocument xml, FundModel fund)
     {
-        var wave = _fund.Wave;
+        var wave = fund.Wave;
         var dbReferenceDate = GetSubmissionReferenceDate(wave, _parameterData.ApplicableYear, _parameterData.ApplicableQuarter);
         if (dbReferenceDate == null)
         {
@@ -501,7 +498,7 @@ public class FactsCreator(
             return (false, message);
         }
 
-        var xbrlReferenceDateStr = GetXmlElementFromXbrl(_xmlDoc, "di1043");
+        var xbrlReferenceDateStr = GetXmlElementFromXbrl(xml, "di1043");
         var isValidReferenceDate = DateTime.TryParseExact(xbrlReferenceDateStr, "yyyy-MM-dd", null, DateTimeStyles.None, out var xbrlReferenceDate);
         if (!isValidReferenceDate)
         {
@@ -540,63 +537,4 @@ public class FactsCreator(
 
         return rows;
     }
-
-    private int CreateDocInstanceInDb()
-    {
-        using var connection = new SqlConnection(_parameterData.SystemConnectionString);
-        using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-
-        var sqlInsertDoc = @"
-               INSERT INTO DocInstance
-                   (                                            
-                    [PensionFundId]                   
-                   ,[UserId]                   
-                   ,[ModuleCode]           
-                   ,[ApplicableYear]
-                   ,[ApplicableQuarter]                   
-                   ,[ModuleId]      
-                   ,[FileName]
-                   ,[CurrencyBatchId]
-                   ,[Status]
-                   ,[EiopaVersion]
-                    )
-                VALUES
-                   (                                
-                    @PensionFundId
-                   ,@UserId
-                   ,@ModuleCode                   
-                   ,@ApplicableYear
-                   ,@ApplicableQuarter                   
-                   ,@ModuleId
-                   ,@FileName
-                   ,@CurrencyBatchId
-                   ,@Status
-                   ,@EiopaVersion
-                    ); 
-                SELECT CAST(SCOPE_IDENTITY() as int);
-                ";
-
-
-
-
-        var doc = new DocInstance()
-        {
-            PensionFundId = _parameterData.FundId,
-            UserId = _parameterData.UserId,
-            ModuleCode = _parameterData.ModuleCode,
-            ApplicableYear = _parameterData.ApplicableYear,
-            ApplicableQuarter = _parameterData.ApplicableQuarter,
-            ModuleId = _mModule.ModuleID,
-            FileName = _parameterData.FileName,
-            CurrencyBatchId = _parameterData.CurrencyBatchId,
-            Status = "P",
-            EiopaVersion = _parameterData.EiopaVersion,
-        };
-
-
-        var result = connection.QuerySingleOrDefault<int>(sqlInsertDoc, doc);
-        return result;
-    }
-
-
 }
