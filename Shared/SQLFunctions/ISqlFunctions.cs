@@ -38,7 +38,6 @@ public interface ISqlFunctions
 
     public int CreateTemplateSheetFact(TemplateSheetFact fact, bool isLooseFact);
 
-    public int CreateTemplateSheetFact(TemplateSheetFactDto templateSheetFact);
     public TemplateSheetFact? SelectFact(int factId);
     public List<TemplateSheetFact> SelectFactsForSheetId(int sheetId);
     public List<TemplateSheetFact> SelectFactsByColAndTextValue(int documentId, string tableCode, string col, string textValue);

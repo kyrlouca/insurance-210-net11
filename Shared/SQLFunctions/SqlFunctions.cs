@@ -1,6 +1,7 @@
 ﻿namespace Shared.SQLFunctions;
 using Dapper;
 using Dapper.Contrib.Extensions;
+using Mapster;
 using Microsoft.Data.SqlClient;
 using Serilog;
 using Shared.DataModels;
@@ -617,57 +618,46 @@ public class SqlFunctions : ISqlFunctions
 
     public int CreateTemplateSheetFact(TemplateSheetFact fact, bool isLooseFact)
     {
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
         if (fact is null)
-        {
             return 0;
-        }
-        var sqlInsertLooseFact = @"
-             INSERT INTO TemplateSheetFact 
-                (InstanceId , Row, Col, Zet, CellID, FieldOrigin, TableID, DataPointSignature, Unit, Decimals, NumericValue, BooleanValue, DateTimeValue, TextValue, DPS, IsRowKey, IsShaded, XBRLCode, DataType, DataPointSignatureFilled,  InternalRow, internalCol, DataTypeUse, IsEmpty, IsConversionError, ZetValues, OpenRowSignature, CurrencyDim,  metricId, contextId,ContextNumberId,  RowSignature  )
-             VALUES 
-                (@InstanceId,  @Row, @Col, @Zet, @CellID, @FieldOrigin, @TableID, @DataPointSignature, @Unit, @Decimals, @NumericValue, @BooleanValue, @DateTimeValue, @TextValue, @DPS, @IsRowKey, @IsShaded, @XBRLCode, @DataType, @DataPointSignatureFilled,  @InternalRow, @internalCol, @DataTypeUse, @IsEmpty, @IsConversionError, @ZetValues, @OpenRowSignature, @CurrencyDim,  @metricId,  @contextId,@ContextNumberId,  @RowSignature );
-             SELECT CAST(SCOPE_IDENTITY() as int);            
-            ";
 
-        var sqlInsertSheetFact = @"
-             INSERT INTO TemplateSheetFact 
-                (InstanceId ,templateSheetId, Row, Col, Zet, CellID, FieldOrigin, TableID, DataPointSignature, Unit, Decimals, NumericValue, BooleanValue, DateTimeValue, TextValue, DPS, IsRowKey, IsShaded, XBRLCode, DataType, DataPointSignatureFilled,  InternalRow, internalCol, DataTypeUse, IsEmpty, IsConversionError, ZetValues, OpenRowSignature, CurrencyDim,  metricId, contextId,ContextNumberId,  RowSignature  )
-             VALUES 
-                (@InstanceId,@templateSheetId,  @Row, @Col, @Zet, @CellID, @FieldOrigin, @TableID, @DataPointSignature, @Unit, @Decimals, @NumericValue, @BooleanValue, @DateTimeValue, @TextValue, @DPS, @IsRowKey, @IsShaded, @XBRLCode, @DataType, @DataPointSignatureFilled,  @InternalRow, @internalCol, @DataTypeUse, @IsEmpty, @IsConversionError, @ZetValues, @OpenRowSignature, @CurrencyDim,  @metricId,  @contextId,@ContextNumberId,  @RowSignature );
-             SELECT CAST(SCOPE_IDENTITY() as int);            
-            ";
-        int factId = 0;
-        var sqlInsert = isLooseFact ? sqlInsertLooseFact : sqlInsertSheetFact;
+        const string sql = """
+            INSERT INTO dbo.TemplateSheetFact (
+                InstanceId, TemplateSheetId, [Row], Col, Zet, CellID, FieldOrigin, TableID,
+                DataPointSignature, Unit, Decimals, NumericValue, BooleanValue, DateTimeValue,
+                TextValue, DPS, IsRowKey, IsShaded, XBRLCode, DataType, DataPointSignatureFilled,
+                InternalRow, internalCol, DataTypeUse, IsEmpty, IsConversionError, ZetValues,
+                OpenRowSignature, CurrencyDim, MetricID, contextId, ContextNumberId, RowSignature
+            ) VALUES (
+                @InstanceId, @TemplateSheetId, @Row, @Col, @Zet, @CellID, @FieldOrigin, @TableID,
+                @DataPointSignature, @Unit, @Decimals, @NumericValue, @BooleanValue, @DateTimeValue,
+                @TextValue, @DPS, @IsRowKey, @IsShaded, @XBRLCode, @DataType, @DataPointSignatureFilled,
+                @InternalRow, @InternalCol, @DataTypeUse, @IsEmpty, @IsConversionError, @ZetValues,
+                @OpenRowSignature, @CurrencyDim, @MetricID, @ContextId, @ContextNumberId, @RowSignature
+            );
+            SELECT CAST(SCOPE_IDENTITY() AS int);
+            """;
+
         try
         {
-            factId = connectionInsurance.QuerySingle<int>(sqlInsert, fact);
+            var dto = MapFactForInsert(fact, isLooseFact);
+            using var connection = new SqlConnection(_parameterData.SystemConnectionString);
+            return connection.QuerySingle<int>(sql, dto);
         }
         catch (Exception ex)
         {
-            Log.Error($"error creating Fact :{fact.Row} col:{fact.Col} - {ex.Message}");
+            _logger.Error(ex, "Failed to insert fact at row {Row}, column {Col}", fact.Row, fact.Col);
             return 0;
         }
-        return factId;
     }
 
-    public int CreateTemplateSheetFact(TemplateSheetFactDto templateSheetFact)
+    private static TemplateSheetFactDto MapFactForInsert(TemplateSheetFact fact, bool isLooseFact)
     {
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-
-        try
-        {
-            var res = connectionInsurance.Insert(templateSheetFact);
-            return (int)res;
-        }
-        catch (Exception e)
-        {
-            _logger.Error(e.Message);
-            Console.WriteLine(e.Message);
-            return 0;
-        }
-
+        var dto = fact.Adapt<TemplateSheetFactDto>();
+        dto.TemplateSheetId = isLooseFact ? null : fact.TemplateSheetId;
+        return dto;
     }
+
     public ContextLine? CreateContextLine(ContextLine contextLine)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
