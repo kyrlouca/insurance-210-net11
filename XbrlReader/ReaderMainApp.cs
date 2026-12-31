@@ -53,7 +53,12 @@ public class ReaderMainApp : IReaderMainApp
 
             stage = ProcessingStage.ValidatingParameters;
             if (!IsValidEiopaVersion())
-                throw new XbrlValidationException($"Invalid Eiopa Version:{_parameterData.EiopaVersion} for year:{_parameterData.ApplicableYear}, quarter:{_parameterData.ApplicableQuarter}");
+            {
+                var error = $"Invalid Eiopa Version:{_parameterData.EiopaVersion} for year:{_parameterData.ApplicableYear}, quarter:{_parameterData.ApplicableQuarter}";
+                _logger.Warning("{Message}", error);
+                TryCreateTransactionLog(MessageType.ERROR, error);
+                return 1;
+            }
 
             var develop = _parameterData.IsDevelop;
             if (develop && !RunCreateLooseFacts)
