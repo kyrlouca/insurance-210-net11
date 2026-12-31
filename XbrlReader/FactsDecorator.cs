@@ -298,12 +298,32 @@ public partial class FactsDecorator(
     }
 
 
+    private sealed record YKeyDefinition(int OrdinateId, string Col, string Dimension, int? DefaultMemberId)
+    {
+        public static YKeyDefinition FromOrdinate(TableAxisOrdinateInfoModel ordinate) =>
+            new(ordinate.OrdinateID, ordinate.Col, DimDom.GetParts(ordinate.Signature).Dim,
+                ordinate.OptionalKey ? CellDim.ParseHierarchy(ordinate.Signature).HierarchyDefaultMember : null);
+    }
+
     private int CreateYFactsForOpenTable280(List<SheetInfoType> sheetsInfo)
     {
+        var defaultLabels = new Dictionary<int, string>();
+
+        string GetDefaultLabel(int memberId)
+        {
+            if (!defaultLabels.TryGetValue(memberId, out var label))
+            {
+                label = _SqlFunctions.SelectMMember(memberId)?.MemberLabel ?? "";
+                defaultLabels.Add(memberId, label);
+            }
+            return label;
+        }
+
         foreach (var sheetInfo in sheetsInfo)
         {
             var keys = _SqlFunctions.SelectTableAxisOrdinateInfo(sheetInfo.TableId)
                 .Where(ord => ord.AxisOrientation == "Y" && (ord.IsRowKey || ord.OptionalKey) && ord.IsOpenAxis)
+                .Select(YKeyDefinition.FromOrdinate)
                 .ToList();
 
             if (keys.Count == 0)
@@ -311,50 +331,36 @@ public partial class FactsDecorator(
 
             var data = _SqlFunctions.LoadSheetRowData(_documentId, sheetInfo.TemplateSheetId);
             var keyFacts = data.Facts.SelectMany(fact =>
-                CreateYFactsForRow280(fact, data.ContextLines[fact.ContextNumberId], keys));
+                CreateYFactsForRow280(fact, data.ContextLines[fact.ContextNumberId], keys, GetDefaultLabel));
             _SqlFunctions.BulkInsertYKeyFacts(sheetInfo.TemplateSheetId, keyFacts);
         }
         return 1;
     }
 
-    private IEnumerable<TemplateSheetFact> CreateYFactsForRow280(
+    private static IEnumerable<TemplateSheetFact> CreateYFactsForRow280(
         TemplateSheetFact rowFact,
         IEnumerable<ContextLine> contextLines,
-        IEnumerable<TableAxisOrdinateInfoModel> yOrdinateKeys)
+        List<YKeyDefinition> keys,
+        Func<int, string> getDefaultLabel)
     {
-        foreach (var ordinateKey in yOrdinateKeys)
+        foreach (var key in keys)
         {
-            var mp = DimDom.GetParts(ordinateKey.Signature);
-            var ctxLine = contextLines.FirstOrDefault(cl => cl.Dimension == mp.Dim);
-            // if the dim is not found in the context and is optional still create a y fact
-            if (ctxLine is null && !ordinateKey.OptionalKey)
+            var line = contextLines.FirstOrDefault(cl => cl.Dimension == key.Dimension);
+            if (line is null)
             {
-                throw new Exception($"Ordinate is NULL and it is NOT optional: ordinateId:{ordinateKey.OrdinateID} ");
-                //continue;
+                if (key.DefaultMemberId is not int memberId)
+                    throw new Exception($"Ordinate is NULL and it is NOT optional: ordinateId:{key.OrdinateId} ");
+
+                yield return TemplateSheetFact.CreateKeyFact(rowFact, key.Col, getDefaultLabel(memberId), true);
+                continue;
             }
 
-            var isEmpty = false;
-            var keyTextValue = (ctxLine is null || ctxLine.IsNil) ? ""
-                : ctxLine.IsExplicit ? ctxLine.Signature
-                : ctxLine.DomainValue;
-
-            //for optional dims use the default value if not found in the context
-            if (ordinateKey.OptionalKey && ctxLine is null)
-            {
-                var defaultMemberId = CellDim.ParseHierarchy(ordinateKey.Signature).HierarchyDefaultMember;
-                var member = _SqlFunctions.SelectMMember(defaultMemberId);
-                keyTextValue = member?.MemberLabel ?? "";
-                isEmpty = true;
-            }
-            if (ordinateKey.OptionalKey && ctxLine is not null && ctxLine.DomainValue.Trim() == "None")
-            {
-                isEmpty = true;
-            }
-            //ctxLine = ctxLine ?? new ContextLine() { IsNil = true };            
-
-            yield return TemplateSheetFact.CreateKeyFact(rowFact, ordinateKey.Col, keyTextValue, isEmpty);
+            var textValue = line.IsNil ? "" : line.IsExplicit ? line.Signature : line.DomainValue;
+            var isEmpty = key.DefaultMemberId.HasValue && line.DomainValue.Trim() == "None";
+            yield return TemplateSheetFact.CreateKeyFact(rowFact, key.Col, textValue, isEmpty);
         }
     }
+
 
     private int UpdateTableFactsWithCellRowCols(MTable table, ILogger tableLog)
     {
