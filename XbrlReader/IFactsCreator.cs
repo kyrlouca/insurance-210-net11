@@ -8,6 +8,6 @@ public sealed record ValidatedXbrlDocument(XElement Root, DocInstance Instance);
 public interface IFactsCreator
 {
     (bool success, string message) HandleExistingDocuments();
-    ValidatedXbrlDocument? ReadAndValidateDocument();
+    ValidatedXbrlDocument ReadAndValidateDocument();
     List<string> CreateLooseFacts(int documentId, ValidatedXbrlDocument document);
 }

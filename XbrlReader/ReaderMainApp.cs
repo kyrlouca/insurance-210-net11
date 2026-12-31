@@ -3,7 +3,6 @@ using Serilog;
 using Shared.HostParameters;
 using Shared.SharedHost;
 using Shared.SQLFunctions;
-using System.Reflection.Metadata;
 
 public class ReaderMainApp : IReaderMainApp
 {
@@ -44,30 +43,127 @@ public class ReaderMainApp : IReaderMainApp
 
     public int Run()
     {
-        _parameterData = _parameterHandler.GetParameterData();
-
-
-
-        Console.WriteLine($"Xbrl Reading and Loading file:{_parameterData.FileName}");
-
-        var isEiopaVersionValid = IsValidEiopaVersion();
-        if (!isEiopaVersionValid)
+        var stage = ProcessingStage.Initialisation;
+        int? createdDocumentId = null;
+        int? documentId = null;
+        try
         {
-            var errorEiopaMessage = $"Invalid Eiopa Version:{_parameterData.EiopaVersion} for year:{_parameterData.ApplicableYear}, quarter:{_parameterData.ApplicableQuarter}";
-            _logger.Error(errorEiopaMessage);
-            _SqlFunctions.CreateTransactionLog(MessageType.ERROR, errorEiopaMessage);
+            _parameterData = _parameterHandler.GetParameterData();
+            Console.WriteLine($"Xbrl Reading and Loading file:{_parameterData.FileName}");
+
+            stage = ProcessingStage.ValidatingParameters;
+            if (!IsValidEiopaVersion())
+                throw new XbrlValidationException($"Invalid Eiopa Version:{_parameterData.EiopaVersion} for year:{_parameterData.ApplicableYear}, quarter:{_parameterData.ApplicableQuarter}");
+
+            var develop = _parameterData.IsDevelop;
+            if (develop && !RunCreateLooseFacts)
+                documentId = DebugDocumentId;
+
+            if (!develop || RunHandleExistingDocuments)
+            {
+                stage = ProcessingStage.HandlingExistingDocuments;
+                var (success, message) = _factsCreator.HandleExistingDocuments();
+                if (!success)
+                {
+                    // External consumers expect COMPLETE for a rejected replacement.
+                    _logger.Information("{Message}", message);
+                    TryCreateTransactionLog(MessageType.COMPLETE, message);
+                    return 1;
+                }
+            }
+
+            List<string> filings = [];
+            if (!develop || RunCreateLooseFacts)
+            {
+                stage = ProcessingStage.ReadingAndValidatingXbrl;
+                var document = _factsCreator.ReadAndValidateDocument();
+
+                stage = ProcessingStage.CreatingDocument;
+                var id = _SqlFunctions.CreateDocInstance(document.Instance);
+                if (id == 0)
+                    throw new InvalidOperationException($"Cannot create document for fund {_parameterData.FundId}, year {_parameterData.ApplicableYear}, quarter {_parameterData.ApplicableQuarter}");
+
+                createdDocumentId = id;
+                documentId = id;
+                stage = ProcessingStage.CreatingLooseFacts;
+                filings = _factsCreator.CreateLooseFacts(id, document);
+            }
+            else if (develop && UseDebugFilingIndicators)
+            {
+                filings = DebugFilings();
+            }
+
+            var activeId = documentId.Value;
+            if (!develop || RunDecorateFacts)
+            {
+                stage = ProcessingStage.DecoratingFacts;
+                var result = _factsDecorator.DecorateFactsAndAssignToSheets(activeId, filings);
+                if (result != 0)
+                {
+                    ReportFailure(new InvalidOperationException($"Fact decoration returned {result}."));
+                    return result;
+                }
+            }
+
+            if (!develop || RunCombinedSheets)
+            {
+                stage = ProcessingStage.CreatingCombinedSheets;
+                _combinedS62Services.K_UpdateDocumentForeignKeys(activeId);
+                Console.WriteLine("Create Sheet S.06.02.01.99");
+                var sheetId = _combinedS62Services.CreateCombinedSheetOnly(activeId);
+                if (sheetId == 0)
+                    throw new InvalidOperationException($"Document: {activeId}. Combined Sheet NOT created");
+
+                var facts = _combinedS62Services.CreateCombinedFacts(activeId, sheetId);
+                Console.WriteLine($"\nFacts created:{facts} for S.06.02.01.99");
+            }
+
+            if (develop && !(RunHandleExistingDocuments && RunCreateLooseFacts && RunDecorateFacts && RunCombinedSheets))
+            {
+                _logger.Information("Partial development run finished for document {DocumentId}. Skipped final status update.", activeId);
+                return 0;
+            }
+
+            stage = ProcessingStage.CompletingDocument;
+            _SqlFunctions.UpdateDocumentStatus(activeId, "L");
+            var completion = $"Xbrl Document Loaded Successfully:DocumentId= {activeId}";
+            _SqlFunctions.CreateTransactionLog(MessageType.COMPLETE, completion);
+            _logger.Information("{Message}", completion);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            ReportFailure(ex);
             return 1;
         }
 
-        //*****************************************************************************
-        var _documentId = _parameterData.IsDevelop ? DebugDocumentId : 0;
-        //*****************************************************************************
-        var filingsSubmitted = new List<string>();
-        //ONLY ENTER below FOR DUBUG
-        if (_parameterData.IsDevelop && UseDebugFilingIndicators)
+        void ReportFailure(Exception ex)
         {
-            //only if debugging and not creating loose facts
-            filingsSubmitted = new List<string>() {
+            var log = _logger.ForContext("CreatedDocumentId", createdDocumentId);
+            if (ex is XbrlValidationException ||
+                (stage == ProcessingStage.CreatingLooseFacts && ex is InvalidDataException))
+                log.Warning("Document {DocumentId} | {Stage} | {Message}", documentId, stage, ex.Message);
+            else
+                log.Error(ex, "Document {DocumentId} failed during {Stage}", documentId, stage);
+
+            TryCreateTransactionLog(MessageType.ERROR, ex.Message);
+        }
+    }
+
+    private void TryCreateTransactionLog(MessageType type, string message)
+    {
+        try
+        {
+            _SqlFunctions.CreateTransactionLog(type, message);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(ex, "Failed to write {MessageType} transaction log for {Message}", type, message);
+        }
+    }
+
+    private static List<string> DebugFilings() =>
+    [
             "S.01.01",
             "S.01.02",
             "S.02.01",
@@ -106,83 +202,7 @@ public class ReaderMainApp : IReaderMainApp
             "S.30.04",
             "S.31.01",
 
-        };
-        }
-
-
-        //delete existing documents
-        if (!_parameterData.IsDevelop || RunHandleExistingDocuments)
-            {
-            var (isHandleSuccess, handleMessage) = _factsCreator.HandleExistingDocuments();
-            if (!isHandleSuccess)
-            {
-                _logger.Information(handleMessage);
-                _SqlFunctions.CreateTransactionLog(MessageType.COMPLETE, handleMessage);
-                return 1;
-            }
-        }
-
-        //create loose facts
-        if (!_parameterData.IsDevelop || RunCreateLooseFacts)
-        {
-            var document = _factsCreator.ReadAndValidateDocument();
-            if (document is null)
-                return 1;
-
-            _documentId = _SqlFunctions.CreateDocInstance(document.Instance);
-            if (_documentId == 0)
-            {
-                var error = $"Cannot create document for fund {_parameterData.FundId}, year {_parameterData.ApplicableYear}, quarter {_parameterData.ApplicableQuarter}";
-                _logger.Error(error);
-                _SqlFunctions.CreateTransactionLog(MessageType.ERROR, error);
-                return 1;
-            }
-
-            filingsSubmitted = _factsCreator.CreateLooseFacts(_documentId, document);
-        }
-
-        //decorate facts and assign to sheets
-        if (!_parameterData.IsDevelop || RunDecorateFacts)
-        {
-            var res = _factsDecorator.DecorateFactsAndAssignToSheets(_documentId, filingsSubmitted);
-            if (res != 0)
-            {
-                return res;
-            }
-        }
-
-        if (!_parameterData.IsDevelop || RunCombinedSheets)
-        {
-            var cnt = _combinedS62Services.K_UpdateDocumentForeignKeys(_documentId);
-            Console.WriteLine("Create Sheet S.06.02.01.99");
-            var combinedSheetId = _combinedS62Services.CreateCombinedSheetOnly(_documentId);
-            if (combinedSheetId == 0)
-            {
-                Console.WriteLine($"Sheet NOT created");
-                _logger.Error($"Document: {_documentId}. Combined Sheet NOT created");
-                return 1;
-            }
-
-
-            var facts = _combinedS62Services.CreateCombinedFacts(_documentId, combinedSheetId);
-            Console.WriteLine($"\nFacts created:{facts} for S.06.02.01.99");
-
-        }
-
-
-        if (_parameterData.IsDevelop &&
-            !(RunHandleExistingDocuments && RunCreateLooseFacts && RunDecorateFacts && RunCombinedSheets))
-        {
-            _logger.Information("Partial development run finished for document {DocumentId}. Skipped final status update.", _documentId);
-            return 0;
-        }
-
-        _SqlFunctions.UpdateDocumentStatus(_documentId, "L");
-        var message = $"Xbrl Document Loaded Successfully:DocumentId= {_documentId}";
-        _logger.Information(message);
-        _SqlFunctions.CreateTransactionLog(MessageType.COMPLETE, message);
-        return 0;
-    }
+    ];
 
     public record ValidEiopaVersion(string EiopaVersion, int ValidYear, List<int> ValidQuarters);
     private bool IsValidEiopaVersion()

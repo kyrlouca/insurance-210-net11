@@ -78,33 +78,22 @@ public class FactsCreator(
     }
 
 
-    public ValidatedXbrlDocument? ReadAndValidateDocument()
+    public ValidatedXbrlDocument ReadAndValidateDocument()
     {
         if (GetModule() is not { ModuleID: not 0 } module)
         {
             var error = $"Module code {_parameterData.ModuleCode} NOT found";
-            _logger.Error(error);
-            _SqlFunctions.CreateTransactionLog(MessageType.ERROR, error);
-            return null;
+            throw new XbrlValidationException(error);
         }
 
         var fund = _SqlFunctions.SelectFund(_parameterData.FundId);
         if (fund is null)
         {
             var messagex = $"fund {_parameterData.FundId} NOT found";
-            _logger.Error(messagex);
-            _SqlFunctions.CreateTransactionLog(MessageType.ERROR, messagex);
-            return null;
+            throw new XbrlValidationException(messagex);
         }
 
-        var (parseValid, parseMessage, parsexmlDoc) = ParseXmlFile();
-        if (!parseValid)
-        {
-            _logger.Error(parseMessage);
-            _SqlFunctions.CreateTransactionLog(MessageType.ERROR, parseMessage);
-            return null;
-        }
-        var xml = parsexmlDoc!;
+        var xml = ParseXmlFile();
         var root = xml.Root!;
         var reference = root?.Element(link + "schemaRef")?.Attribute(xlink + "href")?.Value ?? "N?F";
 
@@ -114,17 +103,13 @@ public class FactsCreator(
         if (moduleCodeXbrl != module.ModuleCode)
         {
             var moduleMessage = @$"The Module Code in the Xbrl file is ""{moduleCodeXbrl}"" instead of ""{module.ModuleCode}""";
-            _logger.Error(moduleMessage);
-            _SqlFunctions.CreateTransactionLog(MessageType.ERROR, moduleMessage);
-            return null;
+            throw new XbrlValidationException(moduleMessage);
         }
 
         var (isValidReferenceDate, referenceMessage) = IsValidReferenceDate(xml, fund);
         if (!isValidReferenceDate)
         {
-            _logger.Error(referenceMessage);
-            _SqlFunctions.CreateTransactionLog(MessageType.ERROR, referenceMessage);
-            return null;
+            throw new XbrlValidationException(referenceMessage);
         }
 
         var fundLei = GetXmlElementFromXbrl(xml, "si1899");
@@ -132,9 +117,7 @@ public class FactsCreator(
         if (fundFromDb == null || fundFromDb.FundId != _parameterData.FundId)
         {
             var message = $"The license number is incorrect:{fundLei}";
-            _logger.Error(message);
-            _SqlFunctions.CreateTransactionLog(MessageType.ERROR, message);
-            return null;
+            throw new XbrlValidationException(message);
         }
 
         var doc = new DocInstance()
@@ -187,7 +170,7 @@ public class FactsCreator(
                 .Elements(findNs + "filingIndicator")
                 .Where(fi => fi.Attribute(findNs + "filed")?.Value != "false")
                 .Select(fi => fi.Value)
-                .ToList() ?? throw new InvalidDataException("Missing XBRL filing indicators (fIndicators).");
+                .ToList() ?? throw new XbrlValidationException("Missing XBRL filing indicators (fIndicators).");
 
         Dictionary<string, string> LoadUnits() =>
             root.Elements(xbrli + "unit")
@@ -207,10 +190,10 @@ public class FactsCreator(
                 //read the explicit and typed dimensions of each context 
                 var contextLines = new List<ContextLine>();
                 var contextXbrlId = contextElement.Attribute("id")?.Value
-                    ?? throw new InvalidDataException("Missing XBRL context id.");
+                    ?? throw new XbrlValidationException("Missing XBRL context id.");
                 if (contextsById.ContainsKey(contextXbrlId))
                 {
-                    throw new InvalidDataException($"Duplicate XBRL context id: {contextXbrlId}");
+                    throw new XbrlValidationException($"Duplicate XBRL context id: {contextXbrlId}");
                 }
                 var scenario = contextElement.Element(xbrli + "scenario");
 
@@ -410,28 +393,27 @@ public class FactsCreator(
     }
 
 
-    private (bool isParsed, string parseMessage, XDocument?) ParseXmlFile()
+    private XDocument ParseXmlFile()
     {
         try
         {
-            using TextReader sr = File.OpenText(_parameterData.FileName);
-            XDocument xmlDoc = XDocument.Load(sr);
-            return (true, "", xmlDoc);
+            using var reader = File.OpenText(_parameterData.FileName);
+            return XDocument.Load(reader);
         }
         catch (FileNotFoundException ex)
         {
-            // Handle the case where the file does not exist
-            var message1 = $"Cannot Find File {_parameterData.FileName}--{ex.Message}";
-            return (false, message1, null);
+            throw new XbrlValidationException($"Cannot Find File {_parameterData.FileName}--{ex.Message}", ex);
         }
-        catch (Exception ex)
+        catch (System.Xml.XmlException ex)
         {
-            // Handle other exceptions
-            var message2 = $"An unexpected error occurred opening the file:{_parameterData.FileName} -- {ex.Message}";
-            return (false, message2, null);
+            throw new XbrlValidationException(
+                $"An unexpected error occurred opening the file:{_parameterData.FileName} -- {ex.Message}", ex);
         }
-
-
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException(
+                $"An unexpected error occurred opening the file:{_parameterData.FileName} -- {ex.Message}", ex);
+        }
     }
 
     static string GetXmlElementFromXbrl(XDocument xDoc, string xbrlCode)
