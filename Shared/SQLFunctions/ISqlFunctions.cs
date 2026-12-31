@@ -37,6 +37,7 @@ public interface ISqlFunctions
     //*********facts
 
     public int CreateTemplateSheetFact(TemplateSheetFact fact, bool isLooseFact);
+    public void BulkInsertYKeyFacts(int templateSheetId, IEnumerable<TemplateSheetFact> facts);
 
     public TemplateSheetFact? SelectFact(int factId);
     public List<TemplateSheetFact> SelectFactsForSheetId(int sheetId);
@@ -79,6 +80,7 @@ public interface ISqlFunctions
     public ContextLine? CreateContextLine(ContextLine contextLine);
     public ContextModel? SelectContextBySignature(int documentId, string contextSignature);
     public ContextModel? SelectContext(int documentId, string contextXbrlId);
+    public SheetRowData LoadSheetRowData(int documentId, int templateSheetId);
     public List<ContextLine> SelectContextLines(int contextId);
     public FundModel? SelectFund(int fundId);
 

@@ -633,7 +633,10 @@ public class ExcelBookDataFiller : IExcelBookDataFiller
         switch (DataTypeUse)
         {
             case "D": //date
-                cell.DateTime = fact.DateTimeValue;
+                if (fact.DateTimeValue is not DateTime date)
+                    break;
+
+                cell.DateTime = date;
                 cell.NumberFormat = "yyyy-mm-dd";
                 break;
             case "B": //boolean

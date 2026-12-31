@@ -13,7 +13,6 @@ using Shared.SharedHost;
 using Shared.SpecialRoutines;
 using Shared.HostParameters;
 using Shared.DataModels;
-using Mapster;
 using Shared.SQLFunctions;
 
 
@@ -301,51 +300,28 @@ public partial class FactsDecorator(
 
     private int CreateYFactsForOpenTable280(List<SheetInfoType> sheetsInfo)
     {
-        //create facts for each y dim of a table (for each row)
-        //for each row, use the first non-null fact as a clone
-        //each ydim fact will get its value from the corresponding dim of the clone fact.
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        
-        sheetsInfo.OrderBy(si => si.SheetCode);
         foreach (var sheetInfo in sheetsInfo)
         {
-            
+            var keys = _SqlFunctions.SelectTableAxisOrdinateInfo(sheetInfo.TableId)
+                .Where(ord => ord.AxisOrientation == "Y" && (ord.IsRowKey || ord.OptionalKey) && ord.IsOpenAxis)
+                .ToList();
 
-            var yOrdinatesForKeys = _SqlFunctions.SelectTableAxisOrdinateInfo(sheetInfo.TableId)
-                .Where(ord => ord.AxisOrientation == "Y" && (ord.IsRowKey || ord.OptionalKey) && ord.IsOpenAxis);
-
-            if (!yOrdinatesForKeys.Any())
-            {
+            if (keys.Count == 0)
                 continue;
-            }
 
-            const string sqlRows = """
-                SELECT DISTINCT [Row]
-                FROM dbo.TemplateSheetFact
-                WHERE InstanceId = @DocumentId AND TemplateSheetId = @TemplateSheetId
-                  AND DATALENGTH(RowSignature) > 0 AND [Row] <> ''
-                ORDER BY [Row];
-                """;
-            var rows = connectionInsurance.Query<string>(sqlRows,
-                new { DocumentId = _documentId, sheetInfo.TemplateSheetId });
-
-            foreach (var row in rows)
-                CreateYFactsForRow280(sheetInfo, row, yOrdinatesForKeys);
-        }        
+            var data = _SqlFunctions.LoadSheetRowData(_documentId, sheetInfo.TemplateSheetId);
+            var keyFacts = data.Facts.SelectMany(fact =>
+                CreateYFactsForRow280(fact, data.ContextLines[fact.ContextNumberId], keys));
+            _SqlFunctions.BulkInsertYKeyFacts(sheetInfo.TemplateSheetId, keyFacts);
+        }
         return 1;
     }
 
-    private void CreateYFactsForRow280(SheetInfoType sheetInfo, string row, IEnumerable<TableAxisOrdinateInfoModel> yOrdinateKeys)
+    private IEnumerable<TemplateSheetFact> CreateYFactsForRow280(
+        TemplateSheetFact rowFact,
+        IEnumerable<ContextLine> contextLines,
+        IEnumerable<TableAxisOrdinateInfoModel> yOrdinateKeys)
     {
-        //get the keys value from the domain of the context line. (for optional keys use the default member if no ctx)
-        var rowFact = SelectRowFirstFact(sheetInfo.TemplateSheetId, row);
-        if (rowFact is null)
-        {
-            return;
-        }
-        
-        var contextLines = _SqlFunctions.SelectContextLines(rowFact.ContextNumberId);
-
         foreach (var ordinateKey in yOrdinateKeys)
         {
             var mp = DimDom.GetParts(ordinateKey.Signature);
@@ -376,40 +352,10 @@ public partial class FactsDecorator(
             }
             //ctxLine = ctxLine ?? new ContextLine() { IsNil = true };            
 
-            var newFact = rowFact.Adapt<TemplateSheetFact>();
-            newFact.IsEmpty = isEmpty;
-            newFact.Col = ordinateKey.Col;
-
-
-            newFact.TextValue = keyTextValue;
-            newFact.NumericValue = 0;
-            newFact.ContextId = "";
-            newFact.ContextNumberId = 0;
-            newFact.XBRLCode = "";
-
-            //Integer s2c_dim:BL(s2c_LB: x142)
-            newFact.DataTypeUse = newFact.TextValue.Contains("s2c_dim:") ? "E" : "S";
-            newFact.FieldOrigin = "K";
-            newFact.CellID = 0;
-            // REVIEW: The generated ID is ignored. This call inserts a key fact.
-            var x = _SqlFunctions.CreateTemplateSheetFact(newFact, false);
+            yield return TemplateSheetFact.CreateKeyFact(rowFact, ordinateKey.Col, keyTextValue, isEmpty);
         }
-        return;
     }
 
-    private TemplateSheetFact? SelectRowFirstFact(int templateSheetId, string row)
-    {
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlDim = @"select * from TemplateSheetFact fact where 
-                        fact.TemplateSheetId= @TemplateSheetId 
-                        and fact.Row=@row 
-                        and not (fact.TextValue is null Or fact.TextValue='')            
-            ";
-        var fact = connectionInsurance.QueryFirstOrDefault<TemplateSheetFact>(sqlDim, new { templateSheetId, row });
-        return fact;
-    }
-
- 
     private int UpdateTableFactsWithCellRowCols(MTable table, ILogger tableLog)
     {
         //****

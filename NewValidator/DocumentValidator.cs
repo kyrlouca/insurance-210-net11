@@ -683,7 +683,7 @@ public class DocumentValidator : IDocumentValidator
             "N" => fact.NumericValue,
             "P" => fact.NumericValue,
             "B" => fact.BooleanValue,
-            "D" => (DateTime)fact.DateTimeValue,
+            "D" => fact.DateTimeValue.GetValueOrDefault(),
             _ => throw new NotImplementedException()
         };
         var objTerm = new ObjectTerm280(fact.DataTypeUse, fact.Decimals, IsTolerance, obj, sumValue, countValue, fact, false, filter);

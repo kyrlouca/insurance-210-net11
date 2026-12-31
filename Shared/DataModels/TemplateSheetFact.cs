@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Mapster;
 using Shared.GeneralUtils;
 using Shared.Various;
 
@@ -24,7 +25,7 @@ public partial class TemplateSheetFact
     public string Unit { get; set; }
     public int Decimals { get; set; }
     public double NumericValue { get; set; }
-    public DateTime DateTimeValue { get; set; }
+    public DateTime? DateTimeValue { get; set; }
     public bool BooleanValue { get; set; }
     public string TextValue { get; set; }
     public string DPS { get; set; }
@@ -54,6 +55,23 @@ public partial class TemplateSheetFact
 
 
     public TemplateSheetFact() { }
+
+    public static TemplateSheetFact CreateKeyFact(
+        TemplateSheetFact source, string column, string textValue, bool isEmpty)
+    {
+        var key = source.Adapt<TemplateSheetFact>();
+        key.IsEmpty = isEmpty;
+        key.Col = column;
+        key.TextValue = textValue;
+        key.NumericValue = 0;
+        key.ContextId = "";
+        key.ContextNumberId = 0;
+        key.XBRLCode = "";
+        key.DataTypeUse = textValue.Contains("s2c_dim:", StringComparison.Ordinal) ? "E" : "S";
+        key.FieldOrigin = "K";
+        key.CellID = 0;
+        return key;
+    }
 
     public TemplateSheetFact UpdateFactDetails(string xbrlCode, List<string> ctxLines) {
 

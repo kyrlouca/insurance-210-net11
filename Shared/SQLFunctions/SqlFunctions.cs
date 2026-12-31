@@ -15,7 +15,7 @@ using System.Data.SqlTypes;
 using System.Reflection.Metadata;
 using static Shared.SQLFunctions.ISqlFunctions;
 
-public class SqlFunctions : ISqlFunctions
+public partial class SqlFunctions : ISqlFunctions
 {
     readonly ParameterData _parameterData;
     readonly IParameterHandler? _parameterHandler;
@@ -641,7 +641,9 @@ public class SqlFunctions : ISqlFunctions
         {
             var dto = MapFactForInsert(fact, isLooseFact);
             using var connection = new SqlConnection(_parameterData.SystemConnectionString);
-            return connection.QuerySingle<int>(sql, dto);
+            var parameters = new DynamicParameters(dto);
+            parameters.Add(nameof(dto.DateTimeValue), dto.DateTimeValue, System.Data.DbType.Date);
+            return connection.QuerySingle<int>(sql, parameters);
         }
         catch (Exception ex)
         {
@@ -723,6 +725,46 @@ public class SqlFunctions : ISqlFunctions
         var ctx = connectionInsurance.QuerySingleOrDefault<ContextModel>(sqlSelectContext, new { documentId, contextXbrlId });
         return ctx;
 
+    }
+
+    public SheetRowData LoadSheetRowData(int documentId, int templateSheetId)
+    {
+        // A signature qualifies the row. Its first populated fact supplies the key values.
+        const string sql = """
+            DECLARE @Representatives TABLE (FactId int PRIMARY KEY, ContextId int NOT NULL);
+
+            ;WITH EligibleRows AS (
+                SELECT DISTINCT [Row]
+                FROM dbo.TemplateSheetFact
+                WHERE InstanceId = @DocumentId AND TemplateSheetId = @TemplateSheetId
+                  AND DATALENGTH(RowSignature) > 0 AND [Row] <> ''
+            ), RankedFacts AS (
+                SELECT f.FactId, f.ContextNumberId,
+                       ROW_NUMBER() OVER (PARTITION BY f.[Row] ORDER BY f.FactId) AS rn
+                FROM dbo.TemplateSheetFact AS f
+                JOIN EligibleRows AS r ON r.[Row] = f.[Row]
+                WHERE f.InstanceId = @DocumentId AND f.TemplateSheetId = @TemplateSheetId
+                  AND f.TextValue IS NOT NULL AND f.TextValue <> ''
+            )
+            INSERT INTO @Representatives (FactId, ContextId)
+            SELECT FactId, COALESCE(ContextNumberId, 0)
+            FROM RankedFacts WHERE rn = 1;
+
+            SELECT f.*
+            FROM dbo.TemplateSheetFact AS f
+            JOIN @Representatives AS r ON r.FactId = f.FactId
+            ORDER BY f.[Row];
+
+            SELECT cl.*
+            FROM dbo.ContextLine AS cl
+            WHERE EXISTS (SELECT 1 FROM @Representatives AS r WHERE r.ContextId = cl.ContextId);
+            """;
+
+        using var connection = new SqlConnection(_parameterData.SystemConnectionString);
+        using var results = connection.QueryMultiple(sql, new { documentId, templateSheetId });
+        var facts = results.Read<TemplateSheetFact>().AsList();
+        var lines = results.Read<ContextLine>(buffered: false).ToLookup(line => line.ContextId);
+        return new SheetRowData(facts, lines);
     }
 
     public List<ContextLine> SelectContextLines(int contextId)
