@@ -96,7 +96,7 @@ public class CreateSheetAndFacts
         }
     }
 
-    public int K_UpdateDocumentForeignKeys(int documentId)
+    public int K_UpdateDocumentForeignKeys(int documentId) 
     {
         Console.WriteLine($"---------- DocumentID:{documentId}");
         var kyrTables = _SqlFunctions.K_SelectKyrTables()
