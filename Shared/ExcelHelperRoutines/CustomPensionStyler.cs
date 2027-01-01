@@ -207,6 +207,7 @@ public class CustomPensionStyler : ICustomPensionStyler
         }
         catch (Exception ex)
         {
+            Console.WriteLine($"Style {styleName} not found. Creating new style. Exception: {ex.Message}");
             style = Workbook!.Styles.Add(styleName);
             return style;
         }

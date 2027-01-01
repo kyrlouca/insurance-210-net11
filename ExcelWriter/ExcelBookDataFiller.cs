@@ -595,7 +595,7 @@ public class ExcelBookDataFiller : IExcelBookDataFiller
 
         //find the range for the labels starting from the data until you find an empty line
         //if no empty line, then return the row above the datarange
-        IRange aboveRange = null; ;
+        IRange? aboveRange = null; 
         var rowsTocheck = wholeRange[1, dataRange.Column, dataRange.Row - 1, dataRange.LastColumn];
 
         foreach (var row in Enumerable.Reverse(rowsTocheck.Rows))
@@ -790,10 +790,10 @@ public class ExcelBookDataFiller : IExcelBookDataFiller
 
         var members = (domainValues ?? new List<string>())
             .Select(dm => _SqlFunctions.SelectMMember(dm))
-            .Where(m => m is not null)
+            .OfType<MMember>()
             .ToList();
 
-        return members;
+        return members; 
     }
 
 
