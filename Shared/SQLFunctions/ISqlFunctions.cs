@@ -19,7 +19,7 @@ public interface ISqlFunctions
     bool DeleteIncompleteDocument(int documentId);
     int CreateDocInstance(DocInstance document);
     DocInstance? SelectDocInstance(int documentId);
-    public void UpdateDocumentStatus(int documentId, string status);
+    public bool UpdateDocumentStatus(int documentId, string status);
     public IEnumerable<DocInstance> SelectDocInstances(int fundId, string moduleCode, int ApplicableYear, int ApplicableQuarter);
     public DocInstance? SelectDocInstance(int fundId, string moduleCode, int ApplicableYear, int ApplicableQuarter);
     //**********sheets

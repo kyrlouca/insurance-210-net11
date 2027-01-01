@@ -1013,7 +1013,7 @@ public class DocumentValidator : IDocumentValidator
                     {
                         var shortLabel = match.Groups[1].Value;
                         var validationCode = match.Groups[2].Value;
-                        var sqlRule = @"update vValidationRuleExpressions set ShortLabel= @shortLabel where ValidationCode = @ValidationCode";
+                        const string sqlRule = "update vValidationRuleExpressions set ShortLabel= @shortLabel where ValidationCode = @ValidationCode";
 
                         writer.WriteLine($"{sqlRule}");
                         var res = connectionLocal.Execute(sqlRule, new { shortLabel, validationCode });

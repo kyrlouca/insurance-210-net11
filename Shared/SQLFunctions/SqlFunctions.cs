@@ -27,7 +27,7 @@ public partial class SqlFunctions : ISqlFunctions
         _logger = logger;
 
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelect = @"select top 1 'OK' from DocInstance";
+        const string sqlSelect = "select top 1 'OK' from DocInstance";
         try
         {
             var rec = connectionLocal.QuerySingleOrDefault<string>(sqlSelect, new { });
@@ -48,7 +48,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlSelect = @"select doc.InstanceId from DocInstance doc where doc.ApplicableYear = @ApplicableYear ";
+        const string sqlSelect = "select doc.InstanceId from DocInstance doc where doc.ApplicableYear = @ApplicableYear";
 
 
 
@@ -59,7 +59,7 @@ public partial class SqlFunctions : ISqlFunctions
     public List<MTableKyrKeys> K_SelectKyrTables()
     {
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlTable = @"select * from mTableKyrKeys tk where tk.FK_TableCode is not null and tk.FK_TableCol is not null";
+        const string sqlTable = "select * from mTableKyrKeys tk where tk.FK_TableCode is not null and tk.FK_TableCol is not null";
 
         var result = connectionEiopa.Query<MTableKyrKeys>(sqlTable, new { }).ToList();
         return result;
@@ -69,19 +69,18 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlSelect = @"
-                SELECT sheet.SheetCode, fact.TextValue, fact.DataType, fact.NumericValue, fact.* 
-                FROM
-                  TemplateSheetFact fact
-                  JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
-                WHERE
-                  1=1
-                  AND sheet.InstanceId= @documentId
-                  and sheet.TableCode= @TableCode                  
-                  AND fact.Col= @Col                  
-                ORDER BY fact.Row, fact.Col;
-                "
-        ;
+        const string sqlSelect = """
+            SELECT sheet.SheetCode, fact.TextValue, fact.DataType, fact.NumericValue, fact.*
+            FROM
+              TemplateSheetFact fact
+              JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
+            WHERE
+              1=1
+              AND sheet.InstanceId= @documentId
+              and sheet.TableCode= @TableCode
+              AND fact.Col= @Col
+            ORDER BY fact.Row, fact.Col;
+            """;
 
 
         var facts = connectionLocal.Query<TemplateSheetFact>(sqlSelect, new { documentId, tableCode, col }).ToList();
@@ -92,7 +91,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlSelect = @"update  TemplateSheetFact set RowForeign= @rowForeign where TemplateSheetId = @templateSheetId and row= @row";
+        const string sqlSelect = "update  TemplateSheetFact set RowForeign= @rowForeign where TemplateSheetId = @templateSheetId and row= @row";
 
         var facts = connectionLocal.Execute(sqlSelect, new { templateSheetId, row, rowForeign });
         return facts;
@@ -120,21 +119,21 @@ public partial class SqlFunctions : ISqlFunctions
             MessageType = messageType.ToString()
 
         };
-        var sqlInsert = @"
-                INSERT INTO TransactionLog(ExternalId,PensionFundId, ModuleCode, ApplicableYear, ApplicableQuarter, Message, UserId, ProgramCode, ProgramAction,InstanceId,MessageType,FileName)
-                VALUES(@externalId,@PensionFundId, @ModuleCode, @ApplicableYear, @ApplicableQuarter, @Message,  @UserId, @ProgramCode, @ProgramAction,@InstanceId,@MessageType,@FileName);
-            ";
+        const string sqlInsert = """
+            INSERT INTO TransactionLog(ExternalId,PensionFundId, ModuleCode, ApplicableYear, ApplicableQuarter, Message, UserId, ProgramCode, ProgramAction,InstanceId,MessageType,FileName)
+            VALUES(@externalId,@PensionFundId, @ModuleCode, @ApplicableYear, @ApplicableQuarter, @Message,  @UserId, @ProgramCode, @ProgramAction,@InstanceId,@MessageType,@FileName);
+            """;
         var x = connectionInsurance.Execute(sqlInsert, tl);
     }
 
     public DocInstance? SelectDocInstance(int documentId)
     {
-        var sqlGetDocument = @"
-                    SELECT
-                      *
-                    FROM dbo.DocInstance doc
-                    WHERE doc.InstanceId = @documentId
-                    ";
+        const string sqlGetDocument = """
+            SELECT
+              *
+            FROM dbo.DocInstance doc
+            WHERE doc.InstanceId = @documentId
+            """;
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
         var doc = connectionInsurance.QuerySingleOrDefault<DocInstance>(sqlGetDocument, new { documentId });
         return doc;
@@ -142,14 +141,14 @@ public partial class SqlFunctions : ISqlFunctions
 
     public DocInstance? SelectDocInstance(int fundId, string moduleCode, int ApplicableYear, int ApplicableQuarter)
     {
-        var sqlGetDocument = @"
-            SELECT * 
-			FROM 
-				InsuranceDatabase.dbo.DocInstance doc
-			WHERE
-			  doc.PensionFundId =@fundId AND doc.ApplicableYear=@ApplicableYear AND doc.ApplicableQuarter=@ApplicableQuarter
-			ORDER BY doc.InstanceId DESC
-        ";
+        const string sqlGetDocument = """
+            SELECT *
+            FROM
+                InsuranceDatabase.dbo.DocInstance doc
+            WHERE
+              doc.PensionFundId =@fundId AND doc.ApplicableYear=@ApplicableYear AND doc.ApplicableQuarter=@ApplicableQuarter
+            ORDER BY doc.InstanceId DESC
+            """;
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
         var doc = connectionInsurance.QueryFirstOrDefault<DocInstance>(sqlGetDocument, new { fundId, moduleCode, ApplicableYear, ApplicableQuarter });
         return doc;
@@ -208,42 +207,47 @@ public partial class SqlFunctions : ISqlFunctions
 
     public IEnumerable<DocInstance> SelectDocInstances(int fundId, string moduleCode, int ApplicableYear, int ApplicableQuarter)
     {
-        var sqlGetDocument = @"
-            SELECT * 
-			FROM 
-				DocInstance doc
-			WHERE
-			  doc.PensionFundId =@fundId AND doc.moduleCode=@moduleCode and doc.ApplicableYear=@ApplicableYear AND doc.ApplicableQuarter=@ApplicableQuarter
-			ORDER BY doc.InstanceId DESC
-        ";
+        const string sqlGetDocument = """
+            SELECT *
+            FROM
+                DocInstance doc
+            WHERE
+              doc.PensionFundId =@fundId AND doc.moduleCode=@moduleCode and doc.ApplicableYear=@ApplicableYear AND doc.ApplicableQuarter=@ApplicableQuarter
+            ORDER BY doc.InstanceId DESC
+            """;
         using var connectionSystem = new SqlConnection(_parameterData.SystemConnectionString);
         var docs = connectionSystem.Query<DocInstance>(sqlGetDocument, new { fundId, moduleCode, ApplicableYear, ApplicableQuarter });
         return docs ?? Enumerable.Empty<DocInstance>();
     }
 
 
-    public void UpdateDocumentStatus(int documentId, string status)
+    public bool UpdateDocumentStatus(int documentId, string status)
     {
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlUpdate = @"update DocInstance  set status= @status where  InstanceId= @documentId;";
-        var doc = connectionInsurance.Execute(sqlUpdate, new { documentId, status });
+        using var connection = new SqlConnection(_parameterData.SystemConnectionString);
+        const string sql = """
+            UPDATE dbo.DocInstance
+            SET Status = @status
+            WHERE InstanceId = @documentId;
+
+            SELECT @@ROWCOUNT;
+            """;
+
+        return connection.QuerySingle<int>(sql, new { documentId, status }) == 1;
     }
-
-
 
     public TemplateSheetInstance? SelectTemplateSheetByZetValue(int documentId, string tableCode, string ZDimVal)
     {
         //*** do NOT use this . the sheetCodeZet is the same with ZdimVal
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSheets = @"
-            SELECT 
+        const string sqlSheets = """
+            SELECT
               sheet.*
-            FROM TemplateSheetInstance sheet    
-            WHERE 
-                sheet.InstanceId = @documentId        
-                and sheet.TableCode = @tableCode        
+            FROM TemplateSheetInstance sheet
+            WHERE
+                sheet.InstanceId = @documentId
+                and sheet.TableCode = @tableCode
                 and ZDimVal = @ZDimVal
-             ";
+            """;
         var sheet = connectionLocal.QuerySingleOrDefault<TemplateSheetInstance>(sqlSheets, new { documentId, tableCode, ZDimVal });
         return sheet;
     }
@@ -252,15 +256,15 @@ public partial class SqlFunctions : ISqlFunctions
     {
         //*** do NOT use this . the sheetCodeZet is the same with ZdimVal
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSheets = @"
-            SELECT 
+        const string sqlSheets = """
+            SELECT
               sheet.*
-            FROM TemplateSheetInstance sheet    
-            WHERE 
-                sheet.InstanceId = @documentId        
-                and sheet.TableCode = @tableCode        
+            FROM TemplateSheetInstance sheet
+            WHERE
+                sheet.InstanceId = @documentId
+                and sheet.TableCode = @tableCode
                 and SheetCodeZet = @sheetCodeZet
-             ";
+            """;
         var sheet = connectionLocal.QuerySingleOrDefault<TemplateSheetInstance>(sqlSheets, new { documentId, tableCode, sheetCodeZet });
         return sheet;
     }
@@ -269,14 +273,14 @@ public partial class SqlFunctions : ISqlFunctions
     {
         //
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSheets = @"
-            SELECT 
+        const string sqlSheets = """
+            SELECT
               sheet.*
-            FROM TemplateSheetInstance sheet    
-            WHERE 
-                sheet.InstanceId = @documentId        
-                and sheet.TableCode = @tableCode                        
-             ";
+            FROM TemplateSheetInstance sheet
+            WHERE
+                sheet.InstanceId = @documentId
+                and sheet.TableCode = @tableCode
+            """;
         var sheet = connectionLocal.Query<TemplateSheetInstance>(sqlSheets, new { documentId, tableCode }).ToList();
         return sheet;
     }
@@ -284,12 +288,13 @@ public partial class SqlFunctions : ISqlFunctions
     {
 
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSheets = @"
-			SELECT *, (SELECT COUNT(*) FROM TemplateSheetFact fact WHERE fact.TemplateSheetId= sheet.TemplateSheetId) AS FactsCounter
-			FROM TemplateSheetInstance sheet
-			WHERE
-			  sheet.InstanceId = @documentID
-			ORDER BY sheet.SheetTabName   			";
+        const string sqlSheets = """
+            SELECT *, (SELECT COUNT(*) FROM TemplateSheetFact fact WHERE fact.TemplateSheetId= sheet.TemplateSheetId) AS FactsCounter
+            FROM TemplateSheetInstance sheet
+            WHERE
+              sheet.InstanceId = @documentID
+            ORDER BY sheet.SheetTabName
+            """;
         var sheets = connectionLocal.Query<TemplateSheetInstance>(sqlSheets, new { documentId });
         //	.Where(sheet => sheet.FactsCounter > 0);
 
@@ -300,7 +305,7 @@ public partial class SqlFunctions : ISqlFunctions
     public List<TemplateSheetInstance> SelectTemplateSheetsByTableId(int documentId, int tableId)
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSheets = @"Select * from TemplateSheetInstance sheet where sheet.InstanceId= @documentId and sheet.TableID= @tableId";
+        const string sqlSheets = "Select * from TemplateSheetInstance sheet where sheet.InstanceId= @documentId and sheet.TableID= @tableId";
         var sheets = connectionLocal.Query<TemplateSheetInstance>(sqlSheets, new { documentId, tableId });
         return sheets.ToList();
     }
@@ -308,14 +313,14 @@ public partial class SqlFunctions : ISqlFunctions
     public void UpdateTemplateSheetName(int templateSheetId, string sheetTabName)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlUpdate = @"update TemplateSheetInstance set SheetTabName = @SheetTabName where TemplateSheetId= @TemplateSheetId";
+        const string sqlUpdate = "update TemplateSheetInstance set SheetTabName = @SheetTabName where TemplateSheetId= @TemplateSheetId";
         var res = connectionInsurance.Execute(sqlUpdate, new { templateSheetId, sheetTabName });
     }
 
     public TemplateSheetFact? SelectFact(int factId)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelect = "select * from TemplateSheetFact fact where fact.FactId= @FactId";
+        const string sqlSelect = "select * from TemplateSheetFact fact where fact.FactId= @FactId";
         var res = connectionInsurance?.QuerySingleOrDefault<TemplateSheetFact>(sqlSelect, new { factId });
         return res;
     }
@@ -323,7 +328,7 @@ public partial class SqlFunctions : ISqlFunctions
     public List<TemplateSheetFact> SelectFactsForSheetId(int sheetId)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelect = "select * from  TemplateSheetFact where TemplateSheetId= @sheetId;";
+        const string sqlSelect = "select * from  TemplateSheetFact where TemplateSheetId= @sheetId;";
         var res = connectionInsurance.Query<TemplateSheetFact>(sqlSelect, new { sheetId }).ToList();
         return res;
     }
@@ -332,7 +337,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlSelect = @"select * from TemplateSheetFactDim fd where fd.FactId= @factId;";
+        const string sqlSelect = "select * from TemplateSheetFactDim fd where fd.FactId= @factId;";
         var res = connectionInsurance?.Query<TemplateSheetFactDim>(sqlSelect, new { factId })?.ToList() ?? new List<TemplateSheetFactDim>();
         return res;
     }
@@ -343,7 +348,7 @@ public partial class SqlFunctions : ISqlFunctions
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
 
         //module code : {ari, qri, ara, ...}
-        var sqlModule = "select ModuleCode, ModuleId, ModuleLabel from mModule mm where mm.ModuleCode = @ModuleCode";
+        const string sqlModule = "select ModuleCode, ModuleId, ModuleLabel from mModule mm where mm.ModuleCode = @ModuleCode";
         var module = connectionEiopa.QuerySingleOrDefault<MModule>(sqlModule, new { moduleCode = moduleCode.ToLower().Trim() });
         return module;
 
@@ -355,7 +360,7 @@ public partial class SqlFunctions : ISqlFunctions
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
 
         //module code : {ari, qri, ara, ...}
-        var sqlModule = "select * from mdomain where DomainCode = @DomainCode";
+        const string sqlModule = "select * from mdomain where DomainCode = @DomainCode";
         var domain = connectionEiopa.QuerySingleOrDefault<MDomain>(sqlModule, new { domainCode });
         return domain;
 
@@ -364,7 +369,7 @@ public partial class SqlFunctions : ISqlFunctions
     public  MDomain? SelectMDomain(int domainID)
     {     
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);        
-        var sqlModule = "select * from mdomain where DomainID = @domainID";
+        const string sqlModule = "select * from mdomain where DomainID = @domainID";
         var res = connectionEiopa.QuerySingleOrDefault<MDomain>(sqlModule, new {domainID});
         return res;
     }
@@ -372,7 +377,7 @@ public partial class SqlFunctions : ISqlFunctions
     public MDimensionModel? SelectMDimension(string dimensionCode)
     {
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlModule = "select * from mdimension dim where dim.DimensionCode= @dimensionCode";
+        const string sqlModule = "select * from mdimension dim where dim.DimensionCode= @dimensionCode";
         var res = connectionEiopa.QuerySingleOrDefault<MDimensionModel>(sqlModule, new { dimensionCode });
         return res;
     }
@@ -396,11 +401,11 @@ public partial class SqlFunctions : ISqlFunctions
     {
         //memberXbrlCode= s2c_AM:x2 => find metric
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlMem = @"
-            select  mt.* from mMetric mt 
+        const string sqlMem = """
+            select  mt.* from mMetric mt
             join mMember mem on mem.MemberID= mt.CorrespondingMemberID
             where mem.MemberXBRLCode= @xbrlCode
-        ";
+            """;
         xbrlCode = xbrlCode.Trim();
         var val = connectionEiopa.QuerySingleOrDefault<MMetric>(sqlMem, new { xbrlCode });
         return val;
@@ -411,7 +416,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         //memberXbrlCode= s2c_AM:x2 => find mMember
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlMem = @"select * from mMember mem where mem.MemberID= @MemberID";
+        const string sqlMem = "select * from mMember mem where mem.MemberID= @MemberID";
         var val = connectionEiopa.QuerySingleOrDefault<MMember>(sqlMem, new { memberId });
         return val;
     }
@@ -421,7 +426,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         //memberXbrlCode= s2c_AM:x2 => find mMember
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlMem = @"select * from mMember mem where MemberXBRLCode = @xbrlCode";
+        const string sqlMem = "select * from mMember mem where MemberXBRLCode = @xbrlCode";
         xbrlCode = xbrlCode.Trim();
         var val = connectionEiopa.QuerySingleOrDefault<MMember>(sqlMem, new { xbrlCode });
         return val;
@@ -431,7 +436,7 @@ public partial class SqlFunctions : ISqlFunctions
     public List<MMember> SelectMMembersFromHierarchy(int hierarchyId)
     {
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlMem = @"select mem.* from mHierarchyNode hn	join mMember mem on mem.MemberID=hn.MemberID where HierarchyID = @HierarchyID";
+        const string sqlMem = "select mem.* from mHierarchyNode hn	join mMember mem on mem.MemberID=hn.MemberID where HierarchyID = @HierarchyID";
         var res = connectionEiopa.Query<MMember>(sqlMem, new { hierarchyId })?.ToList() ?? new List<MMember>();
         return res;
     }
@@ -439,15 +444,15 @@ public partial class SqlFunctions : ISqlFunctions
     public MMember? SelectDefaultMemberFromHierarchy(int hierarchyId)
     {
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlMem = @"
-        select mem.MemberXBRLCode
-		  from mHierarchyNode hn
-		  join mHierarchy h on h.HierarchyID=hn.HierarchyID
-		  join mMember mem on mem.MemberID=hn.MemberID
-		  where 1=1
-		  and mem.IsDefaultMember=1
-		  and h.HierarchyID = @hierarchyId		  
-";
+        const string sqlMem = """
+            select mem.MemberXBRLCode
+              from mHierarchyNode hn
+              join mHierarchy h on h.HierarchyID=hn.HierarchyID
+              join mMember mem on mem.MemberID=hn.MemberID
+              where 1=1
+              and mem.IsDefaultMember=1
+              and h.HierarchyID = @hierarchyId
+            """;
 
         var res = connectionEiopa.QuerySingleOrDefault<MMember>(sqlMem, new { hierarchyId });
         return res;
@@ -481,14 +486,14 @@ public partial class SqlFunctions : ISqlFunctions
         }
 
 
-        var sqlTable = @$"
-			SELECT map.* 
-			FROM MAPPING map
-			WHERE  
-			  map.TABLE_VERSION_ID=@tableId
-			  {andOriginSQL}
-			ORDER BY DYN_TABLE_NAME, DYN_TAB_COLUMN_NAME
-			";
+        var sqlTable = $"""
+            SELECT map.*
+            FROM MAPPING map
+            WHERE
+              map.TABLE_VERSION_ID=@tableId
+              {andOriginSQL}
+            ORDER BY DYN_TABLE_NAME, DYN_TAB_COLUMN_NAME
+            """;
 
         var result = connectionEiopa!.Query<MAPPING>(sqlTable, new { tableId })?.ToList();
 
@@ -499,15 +504,15 @@ public partial class SqlFunctions : ISqlFunctions
     public List<MAPPING> SelectRowColMappings(int tableId, string rowCol)
     {
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlTable = @"
-			SELECT map.* 
-			FROM MAPPING map
-			WHERE  
-			  map.TABLE_VERSION_ID=@tableId
-			  AND ORIGIN='F'
+        const string sqlTable = """
+            SELECT map.*
+            FROM MAPPING map
+            WHERE
+              map.TABLE_VERSION_ID=@tableId
+              AND ORIGIN='F'
               AND DYN_TAB_COLUMN_NAME= @rowcol
-			ORDER BY DYN_TABLE_NAME, DYN_TAB_COLUMN_NAME
-			";
+            ORDER BY DYN_TABLE_NAME, DYN_TAB_COLUMN_NAME
+            """;
 
 
 
@@ -522,44 +527,43 @@ public partial class SqlFunctions : ISqlFunctions
     public TemplateSheetInstance CreateTemplateSheet(int documentId, string sheetCode, string sheetCodeZet, string sheetTabName, string zDimVal, MTable table)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var SqlInsertTemplateSheet = @"
-                         INSERT INTO TemplateSheetInstance
-                           (
-                            [InstanceId]
-                           ,[UserId]         
-                           ,[TableId]
-                           ,[DateCreated]
-                           ,[SheetCode]                 
-                           ,[SheetCodeZet]                 
-                           ,[sheetTabName]                 
-                           ,[TableCode]                 
-                           ,[YDimVal]
-                           ,[ZDimVal]
-                           ,[status]
-                           ,[Description]
-                           ,[XbrlFilingIndicatorCode]
-                            ,[IsOpenTable]
-
-                            )
-                        VALUES
-                           (
-                            @InstanceId
-                           ,@UserId  
-                           ,@TableId
-                           ,@DateCreated
-                           ,@SheetCode
-                           ,@SheetCodeZet
-                           ,@sheetTabName
-                           ,@TableCode
-                           ,@YDimVal
-                           ,@ZDimVal
-                           ,@status           
-                           ,@Description
-                           ,@XbrlFilingIndicatorCode
-                            ,@IsOpenTable
-                            );        
-                            SELECT CAST(SCOPE_IDENTITY() as int);
-                        ";
+        const string SqlInsertTemplateSheet = """
+             INSERT INTO TemplateSheetInstance
+               (
+                [InstanceId]
+               ,[UserId]
+               ,[TableId]
+               ,[DateCreated]
+               ,[SheetCode]
+               ,[SheetCodeZet]
+               ,[sheetTabName]
+               ,[TableCode]
+               ,[YDimVal]
+               ,[ZDimVal]
+               ,[status]
+               ,[Description]
+               ,[XbrlFilingIndicatorCode]
+                ,[IsOpenTable]
+                )
+            VALUES
+               (
+                @InstanceId
+               ,@UserId
+               ,@TableId
+               ,@DateCreated
+               ,@SheetCode
+               ,@SheetCodeZet
+               ,@sheetTabName
+               ,@TableCode
+               ,@YDimVal
+               ,@ZDimVal
+               ,@status
+               ,@Description
+               ,@XbrlFilingIndicatorCode
+                ,@IsOpenTable
+                );
+                SELECT CAST(SCOPE_IDENTITY() as int);
+            """;
 
         var sheet = new TemplateSheetInstance()
         {
@@ -596,7 +600,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlDelete = @"delete from TemplateSheetInstance where TemplateSheetId= @TemplateSheetId";
+        const string sqlDelete = "delete from TemplateSheetInstance where TemplateSheetId= @TemplateSheetId";
         var count = connectionInsurance.Execute(sqlDelete, new { templateSheetId });
         return count;
 
@@ -622,7 +626,7 @@ public partial class SqlFunctions : ISqlFunctions
     public TemplateSheetInstanceDimDataModel? SelectTemplateSheetDim(int templateSheetInstanceDimId)
     {    
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlSelect = @"select * from TemplateSheetInstanceDim where TemplateSheetInstanceDimId = @templateSheetInstanceDimId";
+        const string sqlSelect = "select * from TemplateSheetInstanceDim where TemplateSheetInstanceDimId = @templateSheetInstanceDimId";
         var val = connectionEiopa.QuerySingleOrDefault<TemplateSheetInstanceDimDataModel>(sqlSelect, new { templateSheetInstanceDimId });
         return val;
     }
@@ -630,7 +634,7 @@ public partial class SqlFunctions : ISqlFunctions
     public List<TemplateSheetInstanceDimDataModel> SelectTemplateSheetDims(int templateSheetInstanceId)
     {
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlSelect = @"select * from TemplateSheetInstanceDim where TemplateSheetInstanceid = @templateSheetInstanceId";
+        const string sqlSelect = "select * from TemplateSheetInstanceDim where TemplateSheetInstanceid = @templateSheetInstanceId";
         var res = connectionEiopa.Query<TemplateSheetInstanceDimDataModel>(sqlSelect, new { templateSheetInstanceId })?.ToList() ?? new();
         return res;
         
@@ -640,7 +644,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlDelete = @"delete from TemplateSheetInstanceDim where TemplateSheetInstanceDimid = @TemplateSheetInstanceDimId";
+        const string sqlDelete = "delete from TemplateSheetInstanceDim where TemplateSheetInstanceDimid = @TemplateSheetInstanceDimId";
         var count = connectionInsurance.Execute(sqlDelete, new { templateSheetInstanceDimId });
         return count;
     }
@@ -713,7 +717,7 @@ public partial class SqlFunctions : ISqlFunctions
     public ContextModel? SelectContextBySignature(int documentId, string contextSignature)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelectContext = @"select * from ContextLine ctx where ctx.InstanceId= @documentId and ctx.Signature=@contextSignature";
+        const string sqlSelectContext = "select * from ContextLine ctx where ctx.InstanceId= @documentId and ctx.Signature=@contextSignature";
 
         var ctx = connectionInsurance.QuerySingleOrDefault<ContextModel>(sqlSelectContext, new { documentId, contextSignature });
         return ctx;
@@ -723,7 +727,7 @@ public partial class SqlFunctions : ISqlFunctions
     public ContextModel? SelectContext(int documentId, string contextXbrlId)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelectContext = @"select * from Context ctx where ctx.InstanceId=@documentId and  ctx.ContextXbrlId=@ContextXbrlId";
+        const string sqlSelectContext = "select * from Context ctx where ctx.InstanceId=@documentId and  ctx.ContextXbrlId=@ContextXbrlId";
 
         var ctx = connectionInsurance.QuerySingleOrDefault<ContextModel>(sqlSelectContext, new { documentId, contextXbrlId });
         return ctx;
@@ -773,7 +777,7 @@ public partial class SqlFunctions : ISqlFunctions
     public List<ContextLine> SelectContextLines(int contextId)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelectContext = @"select * from ContextLine cl where cl.ContextId = @ContextId";
+        const string sqlSelectContext = "select * from ContextLine cl where cl.ContextId = @ContextId";
 
         var ctx = connectionInsurance.Query<ContextLine>(sqlSelectContext, new { contextId, }).ToList();
         return ctx;
@@ -784,7 +788,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlFund = "Select * from fund fnd where fnd.FundId= @FundId";
+        const string sqlFund = "Select * from fund fnd where fnd.FundId= @FundId";
         var fund = connectionLocal.QuerySingleOrDefault<FundModel>(sqlFund, new { fundId });
         return fund;
     }
@@ -793,7 +797,7 @@ public partial class SqlFunctions : ISqlFunctions
     public MTable? SelectTable(string tableCode)
     {
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlTable = @"SELECT * from mTable mtab   where mtab.TableCode= @tableCode";
+        const string sqlTable = "SELECT * from mTable mtab   where mtab.TableCode= @tableCode";
 
 
         var result = connectionEiopa.QueryFirstOrDefault<MTable>(sqlTable, new { tableCode });
@@ -813,7 +817,7 @@ public partial class SqlFunctions : ISqlFunctions
     public List<MTable> SelectTablesInModule280(int moduleId)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlSelect = @"
+        const string sqlSelect = """
             SELECT tab.*
             FROM
               mTemplateOrTable child
@@ -824,7 +828,7 @@ public partial class SqlFunctions : ISqlFunctions
             WHERE
               mb.ModuleID= @ModuleID
             ORDER BY par.TemplateOrTableCode
-            ";
+            """;
 
 
         var ctx = connectionInsurance.Query<MTable>(sqlSelect, new { moduleId }).ToList();
@@ -836,12 +840,12 @@ public partial class SqlFunctions : ISqlFunctions
         //a rule may apply to more than one table (or to no table), therefore rule may appear twice
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
 
-        var sqlSelect = @"
-          select 
-            tab.* from mTable tab 
-		    join vValidationRuleTables vrt on vrt.TableID=tab.TableID
-			where vrt.ValidationID= @validationRuleId;
-        ";
+        const string sqlSelect = """
+            select
+              tab.* from mTable tab
+              join vValidationRuleTables vrt on vrt.TableID=tab.TableID
+              where vrt.ValidationID= @validationRuleId;
+            """;
 
         var tables = connectionEiopa.Query<MTable>(sqlSelect, new { validationRuleId })
             .DistinctBy(t => t.TableID)
@@ -857,7 +861,7 @@ public partial class SqlFunctions : ISqlFunctions
     public List<MTableCell> SelectTableCells(int tableId)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlSelectContext = @"select * from mTableCell cell where cell.TableID =@TableID";
+        const string sqlSelectContext = "select * from mTableCell cell where cell.TableID =@TableID";
 
         var ctx = connectionInsurance.Query<MTableCell>(sqlSelectContext, new { tableId, }).ToList();
         return ctx;
@@ -867,7 +871,7 @@ public partial class SqlFunctions : ISqlFunctions
     public List<MTableKyrKeys> SelectTableKyrKeys(string tableCode)
     {
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlTable = @"select * from mTableKyrKeys tk where tk.TableCode= @tableCode";
+        const string sqlTable = "select * from mTableKyrKeys tk where tk.TableCode= @tableCode";
 
         var result = connectionEiopa.Query<MTableKyrKeys>(sqlTable, new { tableCode }).ToList();
         return result;
@@ -876,7 +880,7 @@ public partial class SqlFunctions : ISqlFunctions
     public MTableKyrKeys? SelectTableKyrKey(string tableCode)
     {
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlTable = @"select * from mTableKyrKeys tk where tk.TableCode= @tableCode";
+        const string sqlTable = "select * from mTableKyrKeys tk where tk.TableCode= @tableCode";
 
         var result = connectionEiopa.QueryFirstOrDefault<MTableKyrKeys>(sqlTable, new { tableCode });
         return result;
@@ -945,7 +949,7 @@ public partial class SqlFunctions : ISqlFunctions
     public List<TemplateSheetFact> SelectFactsBySignature(int documentId, string signature)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelectContext = @"select * from TemplateSheetFact fact where InstanceId=@DocumentId and fact.DataPointSignature = @signature;	";
+        const string sqlSelectContext = "select * from TemplateSheetFact fact where InstanceId=@DocumentId and fact.DataPointSignature = @signature;";
 
         var ctx = connectionInsurance.Query<TemplateSheetFact>(sqlSelectContext, new { documentId, signature }).ToList();
         return ctx;
@@ -954,15 +958,15 @@ public partial class SqlFunctions : ISqlFunctions
     public List<TemplateSheetFact> SelectFactsByColAndTextValue(int documentId, string tableCode, string col, string textValue)
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelect = @"
-            select * from TemplateSheetFact fact 
+        const string sqlSelect = """
+            select * from TemplateSheetFact fact
             join TemplateSheetInstance sheet on sheet.TemplateSheetId=fact.TemplateSheetId
             where 1=1
                 and fact.InstanceId= @documentId
                 and sheet.TableCode= @tableCode
                 and fact.Col=@col
                 and fact.TextValue= @textValue
-";
+            """;
         var facts = connectionLocal.Query<TemplateSheetFact>(sqlSelect, new { documentId, tableCode, col, textValue }).ToList();
         return facts;
     }
@@ -978,23 +982,22 @@ public partial class SqlFunctions : ISqlFunctions
         //Therefore a special exception here
 
         //and fact.FieldOrigin is null
-        var tableS4212Exception = " and fact.FieldOrigin is null";
+        const string tableS4212Exception = " and fact.FieldOrigin is null";
 
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelectZet = @"
-                 SELECT count(*), sum(fact.NumericValue),max(fact.decimals)
-                FROM
-                  TemplateSheetFact fact
-                  JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
-                WHERE
-                  1=1
-                  AND sheet.InstanceId= @documentId
-                  and sheet.TableCode= @TableCode
-                  AND fact.ZetValues= @Zet
-                  AND fact.Row= @Row
-                  AND fact.Col= @Col                
-               "
-        ;
+        const string sqlSelectZet = """
+             SELECT count(*), sum(fact.NumericValue),max(fact.decimals)
+            FROM
+              TemplateSheetFact fact
+              JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
+            WHERE
+              1=1
+              AND sheet.InstanceId= @documentId
+              and sheet.TableCode= @TableCode
+              AND fact.ZetValues= @Zet
+              AND fact.Row= @Row
+              AND fact.Col= @Col
+            """;
         row = (row ?? "").Trim();
         col = (col ?? "").Trim();
         tableCode = (tableCode ?? "").Trim();
@@ -1012,37 +1015,34 @@ public partial class SqlFunctions : ISqlFunctions
         //ZET: sometimes is not used :  when  the closed table has an empty zet and the open tables have an actual zet
         //for example rule 647 : 
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelectZet = @"
-                SELECT  fact.* 
-                FROM
-                  TemplateSheetFact fact
-                  JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
-                WHERE
-                  1=1
-                  AND sheet.InstanceId= @documentId
-                  and sheet.TableCode= @TableCode
-                  AND fact.ZetValues= @Zet
-                  AND fact.Row= @Row
-                  AND fact.Col= @Col
-                  
-                ORDER BY fact.Row, fact.Col;
-                "
-        ;
-        var sqlSelectWithoutZet = @"
-                SELECT  fact.* 
-                FROM
-                  TemplateSheetFact fact
-                  JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
-                WHERE
-                  1=1
-                  AND sheet.InstanceId= @documentId
-                  and sheet.TableCode= @TableCode
-                  --AND fact.ZetValues= @Zet
-                  AND fact.Row= @Row
-                  AND fact.Col= @Col                  
-                ORDER BY fact.Row, fact.Col;
-                "
-        ;
+        const string sqlSelectZet = """
+            SELECT  fact.*
+            FROM
+              TemplateSheetFact fact
+              JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
+            WHERE
+              1=1
+              AND sheet.InstanceId= @documentId
+              and sheet.TableCode= @TableCode
+              AND fact.ZetValues= @Zet
+              AND fact.Row= @Row
+              AND fact.Col= @Col
+            ORDER BY fact.Row, fact.Col;
+            """;
+        const string sqlSelectWithoutZet = """
+            SELECT  fact.*
+            FROM
+              TemplateSheetFact fact
+              JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
+            WHERE
+              1=1
+              AND sheet.InstanceId= @documentId
+              and sheet.TableCode= @TableCode
+              --AND fact.ZetValues= @Zet
+              AND fact.Row= @Row
+              AND fact.Col= @Col
+            ORDER BY fact.Row, fact.Col;
+            """;
         row = (row ?? "").Trim();
         col = (col ?? "").Trim();
         tableCode = (tableCode ?? "").Trim();
@@ -1066,19 +1066,18 @@ public partial class SqlFunctions : ISqlFunctions
     public TemplateSheetFact? SelectFactByRowCol(int documentId, int sheetId, string row, string col)
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelect = @"
-                SELECT sheet.SheetCode, fact.TextValue, fact.DataType, fact.NumericValue, fact.* 
-                FROM
-                  TemplateSheetFact fact
-                  JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
-                WHERE
-                  1=1
-                  AND sheet.InstanceId= @documentId
-                  and sheet.TemplateSheetId=@sheetId
-                  AND fact.Row= @Row
-                  AND fact.Col= @Col
-                "
-        ;
+        const string sqlSelect = """
+            SELECT sheet.SheetCode, fact.TextValue, fact.DataType, fact.NumericValue, fact.*
+            FROM
+              TemplateSheetFact fact
+              JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
+            WHERE
+              1=1
+              AND sheet.InstanceId= @documentId
+              and sheet.TemplateSheetId=@sheetId
+              AND fact.Row= @Row
+              AND fact.Col= @Col
+            """;
 
         var fact = connectionLocal.QuerySingleOrDefault<TemplateSheetFact>(sqlSelect, new { documentId, sheetId, row, col });
         return fact;
@@ -1088,37 +1087,35 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlSelectWithZet = @"
-                SELECT sheet.SheetCode, fact.TextValue, fact.DataType, fact.NumericValue, fact.* 
-                FROM
-                  TemplateSheetFact fact
-                  JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
-                WHERE
-                  1=1
-                  AND sheet.InstanceId= @documentId
-                  and sheet.TableCode= @TableCode
-                  AND fact.ZetValues= @Zet                  
-                  AND fact.Col= @Col
-                  AND (fact.FieldOrigin is null or fact.FieldOrigin='')
-                ORDER BY fact.Row, fact.Col;
-                "
-        ;
+        const string sqlSelectWithZet = """
+            SELECT sheet.SheetCode, fact.TextValue, fact.DataType, fact.NumericValue, fact.*
+            FROM
+              TemplateSheetFact fact
+              JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
+            WHERE
+              1=1
+              AND sheet.InstanceId= @documentId
+              and sheet.TableCode= @TableCode
+              AND fact.ZetValues= @Zet
+              AND fact.Col= @Col
+              AND (fact.FieldOrigin is null or fact.FieldOrigin='')
+            ORDER BY fact.Row, fact.Col;
+            """;
 
 
-        var sqlSelectWithoutZet = @"
-                SELECT sheet.SheetCode, fact.TextValue, fact.DataType, fact.NumericValue, fact.* 
-                FROM
-                  TemplateSheetFact fact
-                  JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
-                WHERE
-                  1=1
-                  AND sheet.InstanceId= @documentId
-                  and sheet.TableCode= @TableCode                  
-                  AND fact.Col= @Col
-                  AND (fact.FieldOrigin is null or fact.FieldOrigin='')
-                ORDER BY fact.Row, fact.Col;
-                "
-        ;
+        const string sqlSelectWithoutZet = """
+            SELECT sheet.SheetCode, fact.TextValue, fact.DataType, fact.NumericValue, fact.*
+            FROM
+              TemplateSheetFact fact
+              JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
+            WHERE
+              1=1
+              AND sheet.InstanceId= @documentId
+              and sheet.TableCode= @TableCode
+              AND fact.Col= @Col
+              AND (fact.FieldOrigin is null or fact.FieldOrigin='')
+            ORDER BY fact.Row, fact.Col;
+            """;
 
         var sqlSelect = string.IsNullOrEmpty(zet) ? sqlSelectWithoutZet : sqlSelectWithZet;
         var facts = connectionLocal.Query<TemplateSheetFact>(sqlSelect, new { documentId, tableCode, zet, col }).ToList();
@@ -1128,20 +1125,19 @@ public partial class SqlFunctions : ISqlFunctions
     public List<TemplateSheetFact> SelectFactsInEveryRowForColumn(int documentId, string tableCode, string zet, string col)
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelect = @"
-                SELECT  fact.* 
-                FROM
-                  TemplateSheetFact fact
-                  JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
-                WHERE
-                  1=1
-                  AND sheet.InstanceId= @documentId
-                  and sheet.TableCode= @tableCode
-                  --AND fact.ZetValues= @Zet                  
-                  AND fact.Col= @col
-                ORDER BY fact.Row, fact.Col;
-                "
-        ;
+        const string sqlSelect = """
+            SELECT  fact.*
+            FROM
+              TemplateSheetFact fact
+              JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
+            WHERE
+              1=1
+              AND sheet.InstanceId= @documentId
+              and sheet.TableCode= @tableCode
+              --AND fact.ZetValues= @Zet
+              AND fact.Col= @col
+            ORDER BY fact.Row, fact.Col;
+            """;
         var facts = connectionLocal.Query<TemplateSheetFact>(sqlSelect, new { documentId, tableCode, zet, col }).ToList();
         return facts;
     }
@@ -1149,19 +1145,18 @@ public partial class SqlFunctions : ISqlFunctions
     public List<TemplateSheetFact> SelectFactsInEveryRowForColumn(int documentId, int sheetId, string col)
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelect = @"
-                SELECT  fact.* 
-                FROM
-                  TemplateSheetFact fact
-                  JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
-                WHERE
-                  1=1
-                  AND sheet.InstanceId= @documentId
-                  and sheet.TemplateSheetId= @TemplateSheetId                 
-                  AND fact.Col= @col
-                ORDER BY fact.Row, fact.Col;
-                "
-        ;
+        const string sqlSelect = """
+            SELECT  fact.*
+            FROM
+              TemplateSheetFact fact
+              JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
+            WHERE
+              1=1
+              AND sheet.InstanceId= @documentId
+              and sheet.TemplateSheetId= @TemplateSheetId
+              AND fact.Col= @col
+            ORDER BY fact.Row, fact.Col;
+            """;
         var facts = connectionLocal.Query<TemplateSheetFact>(sqlSelect, new { documentId, TemplateSheetId = sheetId, col }).ToList();
         return facts;
     }
@@ -1170,17 +1165,17 @@ public partial class SqlFunctions : ISqlFunctions
     public List<string> SelectDistinctRowsInSheet(int documentId, int sheetId)
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelect = @"
-                SELECT  distinct fact.Row
-                FROM
-                  TemplateSheetFact fact
-                  JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
-                WHERE
-                  1=1
-                  AND sheet.InstanceId= @documentId
-                  and sheet.TemplateSheetId=@sheetId    
-                ORDER BY fact.Row
-                ";
+        const string sqlSelect = """
+            SELECT  distinct fact.Row
+            FROM
+              TemplateSheetFact fact
+              JOIN TemplateSheetInstance sheet ON sheet.TemplateSheetId=fact.TemplateSheetId
+            WHERE
+              1=1
+              AND sheet.InstanceId= @documentId
+              and sheet.TemplateSheetId=@sheetId
+            ORDER BY fact.Row
+            """;
         var facts = connectionLocal.Query<string>(sqlSelect, new { documentId, sheetId }).ToList();
         return facts;
     }
@@ -1190,21 +1185,20 @@ public partial class SqlFunctions : ISqlFunctions
     public List<TableAxisOrdinateInfoModel> SelectTableAxisOrdinateInfo(int tableId)
     {
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlSelect = @"
-            SELECT ao.OrdinateID, ao.OrdinateCode as Col, ao.IsRowKey, 
+        const string sqlSelect = """
+            SELECT ao.OrdinateID, ao.OrdinateCode as Col, ao.IsRowKey,
                     LTRIM(RTRIM(CAST(mmm.AxisOrientation AS NCHAR(10)))) AS AxisOrientation,
                     mmm.IsOpenAxis, mmm.OptionalKey, mmm.AxisLabel, oc.DimensionMemberSignature as Signature
             FROM
               mAxisOrdinate ao
               JOIN mTableAxis ta ON ta.AxisID= ao.AxisID
-               
               JOIN MAXIS mmm ON mmm.AxisID=ta.AxisID
               JOIN mOrdinateCategorisation oc ON oc.OrdinateID= ao.OrdinateID
             WHERE
               1=1
-              AND ta.TableID= @TableID              
+              AND ta.TableID= @TableID
             ORDER BY ao.OrdinateCode;
-        ";
+            """;
         var ctx = connectionEiopa.Query<TableAxisOrdinateInfoModel>(sqlSelect, new { tableId }).ToList();
         return ctx;
     }
@@ -1212,16 +1206,16 @@ public partial class SqlFunctions : ISqlFunctions
     public MDimensionModel? SelectDimensionByCode(string DomainCode, string DimensionCode)
     {
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlSelect = @"
-    select 
-	            dim.*
-            from 
-	            mDimension dim	
-	            join mDomain dom  on dim.DomainID=dom.DomainID
-            where 
-                dom.DomainCode= @DomainCode
-	            and dim.DimensionCode= @DimensionCode        
-        ";
+        const string sqlSelect = """
+            select
+                        dim.*
+                    from
+                        mDimension dim
+                        join mDomain dom  on dim.DomainID=dom.DomainID
+                    where
+                        dom.DomainCode= @DomainCode
+                        and dim.DimensionCode= @DimensionCode
+            """;
         var res = connectionEiopa.QuerySingleOrDefault<MDimensionModel>(sqlSelect, new { DomainCode, DimensionCode });
         return res;
     }
@@ -1229,14 +1223,14 @@ public partial class SqlFunctions : ISqlFunctions
     public MDimensionModel? SelectDimensionByCode(string dimensionCode)
     {
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlSelect = @"
-            select 
-	            dim.*
-            from 
-	            mDimension dim	
-	        where 
+        const string sqlSelect = """
+            select
+                dim.*
+            from
+                mDimension dim
+            where
                 dim.DimensionCode= @DimensionCode
-        ";
+            """;
         var res = connectionEiopa.QuerySingleOrDefault<MDimensionModel>(sqlSelect, new { dimensionCode });
         return res;
     }
@@ -1251,17 +1245,16 @@ public partial class SqlFunctions : ISqlFunctions
 
 
 
-        var sqlSelect = @"
+        const string sqlSelect = """
             with validationDis as (
-	            select distinct ValidationID,vrt.Severity from  vValidationRuleTables vrt where ModuleID=@ModuleID and vrt.TableID is not null
-            ) 
-            select 
-	            severity,vre.*
-            from  vValidationRuleExpressions vre 
+                select distinct ValidationID,vrt.Severity from  vValidationRuleTables vrt where ModuleID=@ModuleID and vrt.TableID is not null
+            )
+            select
+                severity,vre.*
+            from  vValidationRuleExpressions vre
             join validationDis vds on vds.ValidationID= vre.ValidationID
             where vre.IsEnabled=1
-
-";
+            """;
 
         var ctx = connectionEiopa.Query<VValidationRuleExpressions>(sqlSelect, new { ModuleId }).ToList();
         return ctx;
@@ -1292,7 +1285,7 @@ public partial class SqlFunctions : ISqlFunctions
     public List<ERROR_Rule> SelectErrorRules(int errorDocumentId, ErrorRuleTypes errorType)
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelect = @"select * from ERROR_Rule er where er.ErrorDocumentId = @ErrorDocumentId and er.IsError = @IsError and er.isWarning=@isWarning";
+        const string sqlSelect = "select * from ERROR_Rule er where er.ErrorDocumentId = @ErrorDocumentId and er.IsError = @IsError and er.isWarning=@isWarning";
         var isError = errorType == ErrorRuleTypes.Errors;
         var isWarning = errorType == ErrorRuleTypes.Warnings;
         var errors = connectionLocal.Query<ERROR_Rule>(sqlSelect, new { errorDocumentId, isError, isWarning }).ToList();
@@ -1305,7 +1298,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlDelete = @"delete from ERROR_Document where ErrorDocumentId = @ErrorDocumentId";
+        const string sqlDelete = "delete from ERROR_Document where ErrorDocumentId = @ErrorDocumentId";
         connectionLocal.Execute(sqlDelete, new { errorDocument.ErrorDocumentId });
         try
         {
@@ -1325,14 +1318,14 @@ public partial class SqlFunctions : ISqlFunctions
     public MTemplateOrTable? GetTableOrTemplate(string tableCode)
     {
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
-        var sqlTemplate = @"
-				SELECT * 
-				FROM mTemplateOrTable tt
-				WHERE 
-				  1=1				  
-				  AND tt.TemplateOrTableCode = @tableCode
-                    AND TemplateOrTableType = 'BusinessTable' 
-				";
+        const string sqlTemplate = """
+            SELECT *
+            FROM mTemplateOrTable tt
+            WHERE
+              1=1
+              AND tt.TemplateOrTableCode = @tableCode
+                AND TemplateOrTableType = 'BusinessTable'
+            """;
         var template = connectionEiopa.QueryFirstOrDefault<MTemplateOrTable>(sqlTemplate, new { tableCode });
         return template;
 
@@ -1382,7 +1375,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlDelete = @"delete from CurrencyBatch where CurrencyBatchId= @CurrencyBatchId";
+        const string sqlDelete = "delete from CurrencyBatch where CurrencyBatchId= @CurrencyBatchId";
         var count = connectionLocal.Execute(sqlDelete, new { currencyBatchId });
         return count;
 
@@ -1392,7 +1385,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlSelect = @"select * from CurrencyBatch where year= @year and Quarter= @Quarter and Wave=@Wave";
+        const string sqlSelect = "select * from CurrencyBatch where year= @year and Quarter= @Quarter and Wave=@Wave";
         var cb = connectionLocal.QueryFirstOrDefault<CurrencyBatch>(sqlSelect, new { year, quarter, wave });
         return cb;
 
@@ -1403,7 +1396,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlDelete = @"delete from TemplateSheetFact where TemplateSheetId=@TemplateSheetId;";
+        const string sqlDelete = "delete from TemplateSheetFact where TemplateSheetId=@TemplateSheetId;";
         var count = connectionInsurance.Execute(sqlDelete, new { templateSheetId });
         return count;
 
@@ -1414,7 +1407,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlDelete = @"delete from TemplateSheetFact where TemplateSheetId=@TemplateSheetId;";
+        const string sqlDelete = "delete from TemplateSheetFact where TemplateSheetId=@TemplateSheetId;";
         var count =  connectionInsurance.Execute(sqlDelete, new { templateSheetId });
         return count;
     }
@@ -1423,7 +1416,7 @@ public partial class SqlFunctions : ISqlFunctions
     {
         using var connectionInsurance = new SqlConnection(_parameterData?.SystemConnectionString);
 
-        var sqlSelect = @"select * from sheettabLabel where memberxbrlCode = @memberxbrlCode";
+        const string sqlSelect = "select * from sheettabLabel where memberxbrlCode = @memberxbrlCode";
         var cb = connectionInsurance.QueryFirstOrDefault<SheetTabLabelDto>(sqlSelect, new { memberXbrlCode });
         return cb;
 

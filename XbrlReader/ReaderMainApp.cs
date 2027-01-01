@@ -126,9 +126,15 @@ public class ReaderMainApp : IReaderMainApp
                 }
             }
 
-            if (inserter.Failed > 0)
+            if (inserter.Failed > 0 || inserter.FailedCellUpdates > 0)
             {
-                var summary = $"{inserter.Failed} out of {inserter.Attempted} fact inserts failed for document {activeId}.";
+                var failures = new List<string>();
+                if (inserter.Failed > 0)
+                    failures.Add($"{inserter.Failed} out of {inserter.Attempted} fact inserts failed");
+                if (inserter.FailedCellUpdates > 0)
+                    failures.Add($"{inserter.FailedCellUpdates} out of {inserter.CellUpdates} cell updates failed");
+
+                var summary = $"{string.Join("; ", failures)} for document {activeId}.";
                 _logger.Warning("{Message}", summary);
                 TryCreateTransactionLog(MessageType.INFO, summary);
             }
@@ -153,7 +159,9 @@ public class ReaderMainApp : IReaderMainApp
             }
 
             stage = ProcessingStage.CompletingDocument;
-            _SqlFunctions.UpdateDocumentStatus(activeId, "L");
+            if (!_SqlFunctions.UpdateDocumentStatus(activeId, "L"))
+                throw new InvalidOperationException($"Document {activeId} status could not be updated to L.");
+
             var completion = $"Xbrl Document Loaded Successfully:DocumentId= {activeId}";
             _SqlFunctions.CreateTransactionLog(MessageType.COMPLETE, completion);
             _logger.Information("{Message}", completion);

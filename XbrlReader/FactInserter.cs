@@ -28,7 +28,17 @@ public sealed class FactInserter(ISqlFunctions sql, ILogger logger)
         }
     }
 
-    private static bool IsRowError(SqlException exception)
+    internal int CellUpdates { get; private set; }
+    internal int FailedCellUpdates { get; private set; }
+
+    internal void RecordCellUpdate(bool succeeded)
+    {
+        CellUpdates++;
+        if (!succeeded)
+            FailedCellUpdates++;
+    }
+
+    internal static bool IsRowError(SqlException exception)
     {
         var rowError = false;
         foreach (SqlError error in exception.Errors)

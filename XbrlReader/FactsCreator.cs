@@ -278,7 +278,8 @@ public class FactsCreator(
         void DeleteContexts()
         {
             using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-            connectionInsurance.Execute("Delete from Context where InstanceId= @documentId", new { documentId });
+            const string sqlDelete = "Delete from Context where InstanceId= @documentId";
+            connectionInsurance.Execute(sqlDelete, new { documentId });
         }
 
         void AddFacts(IReadOnlyDictionary<string, ContextModel> contextsById)
@@ -443,7 +444,7 @@ public class FactsCreator(
             return null;
 
         lei = lei.Replace(@"LEI/", "");//lei = "LEI/2138003JRMGVH8CGUR42"            
-        var sqlFund = "select  fnd.FundId, fnd.FundName, fnd.IsActive, fnd.Lei , fnd.Wave from Fund fnd where fnd.Lei=@Lei";
+        const string sqlFund = "select  fnd.FundId, fnd.FundName, fnd.IsActive, fnd.Lei , fnd.Wave from Fund fnd where fnd.Lei=@Lei";
         var fund = connectionLocal.QuerySingleOrDefault<FundModel>(sqlFund, new { lei });
         return fund;
     }
@@ -454,21 +455,20 @@ public class FactsCreator(
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
         Console.WriteLine("systemString" + _parameterData.SystemConnectionString);
-        var sqlSubDate = @"
-                SELECT
-                  srd.SubmissionReferenceDateId
-                 ,srd.Category
-                 ,srd.ReferenceYear
-                 ,srd.ReferenceDate
-                 ,srd.SubmissionDate
-                 ,srd.Quarter
-                 ,srd.Taxonomy
-                FROM SubmissionReferenceDate srd
-                WHERE srd.Category = @category
-                AND srd.ReferenceYear = @referenceYear
-                AND srd.Quarter = @quarter
-
-                ";
+        const string sqlSubDate = """
+            SELECT
+              srd.SubmissionReferenceDateId
+             ,srd.Category
+             ,srd.ReferenceYear
+             ,srd.ReferenceDate
+             ,srd.SubmissionDate
+             ,srd.Quarter
+             ,srd.Taxonomy
+            FROM SubmissionReferenceDate srd
+            WHERE srd.Category = @category
+            AND srd.ReferenceYear = @referenceYear
+            AND srd.Quarter = @quarter
+            """;
         var sRecord = connectionInsurance.QueryFirstOrDefault<SubmissionReferenceDateModel>(sqlSubDate, new { referenceYear, category, quarter });
 
         return sRecord;

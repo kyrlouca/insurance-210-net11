@@ -116,7 +116,7 @@ public partial class FactsDecorator(
             var tableFactsCount = UpdateTableFactsWithCellRowCols(table, tableLog, inserter);
             if (tableFactsCount == 0)
             {
-                tableLog.Information("{TableCode} had no matching facts after {TableMs:N1} ms", table.TableCode, tableTimer.Elapsed.TotalMilliseconds);
+                tableLog.Information("{TableCode} had no successfully assigned facts after {TableMs:N1} ms", table.TableCode, tableTimer.Elapsed.TotalMilliseconds);
                 continue;
             }
             stage.Restart();
@@ -208,7 +208,7 @@ public partial class FactsDecorator(
     private List<string> GetDistinctZetValues(int tableId)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlSelect = @"select distinct ZetValues from TemplateSheetFact where InstanceId=@_documentId and TableID=@tableId";
+        const string sqlSelect = "select distinct ZetValues from TemplateSheetFact where InstanceId=@_documentId and TableID=@tableId";
         var zetValues = connectionInsurance.Query<string>(sqlSelect, new { _documentId, tableId }).ToList();
         return zetValues;
     }
@@ -250,9 +250,9 @@ public partial class FactsDecorator(
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sqlFacts = @"update TemplateSheetFact set TemplateSheetId=null,cellId=0 where InstanceId =@_documentId and TemplateSheetId is not null";
-        var sqlSheets = @"delete  from TemplateSheetInstance where InstanceId = @_documentId";
-        var sqlKeyFacts = @"delete from TemplateSheetFact  where InstanceId =@_documentId and (fieldOrigin='K' OR fieldOrigin='D') ";
+        const string sqlFacts = "update TemplateSheetFact set TemplateSheetId=null,cellId=0 where InstanceId =@_documentId and TemplateSheetId is not null";
+        const string sqlSheets = "delete  from TemplateSheetInstance where InstanceId = @_documentId";
+        const string sqlKeyFacts = "delete from TemplateSheetFact  where InstanceId =@_documentId and (fieldOrigin='K' OR fieldOrigin='D')";
 
         var factsReset = connectionInsurance.Execute(sqlFacts, new { _documentId });
         var sheetsDeleted = connectionInsurance.Execute(sqlSheets, new { _documentId });
@@ -385,7 +385,6 @@ public partial class FactsDecorator(
         var duplicates = new Stopwatch();
         var signatures = new Stopwatch();
         var updates = new Stopwatch();
-        var updated = 0;
         var count = 0;
         var tableCells = _SqlFunctions.SelectTableCells(table.TableID);
         var allTableDims = _SqlFunctions.SelectTableAxisOrdinateInfo(table.TableID);
@@ -454,9 +453,12 @@ public partial class FactsDecorator(
                 cellFact.Row = cellRowCol.Row;
                 cellFact.CellID = tableCell.CellID;
                 updates.Start();
-                var xx = UpdateCellFact(cellFact);
+                var succeeded = UpdateCellFact(cellFact);
                 updates.Stop();
-                updated += xx;
+                inserter.RecordCellUpdate(succeeded);
+                if (!succeeded)
+                    continue;
+
                 count++;
                 Console.Write(".");
             }
@@ -472,50 +474,48 @@ public partial class FactsDecorator(
         return count;
     }
 
-    private int UpdateCellFact(TemplateSheetFact fact)
+    private bool UpdateCellFact(TemplateSheetFact fact)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlUpdate = @"
-            UPDATE TemplateSheetFact
-            SET 
-              TableID = @TableID,
-              RowSignature = @rowSignature,
-              ZetValues =@zetValues,
-              CurrencyDim = @CurrencyDim,
-              Col = @Col, 
-              Row= @Row,
-              [CellID]=@CellID
-            WHERE 
-              FactId= @FactId;
-            ";
+        const string sqlUpdate = """
+            UPDATE dbo.TemplateSheetFact
+            SET TableID = @TableID, RowSignature = @RowSignature, ZetValues = @ZetValues,
+                CurrencyDim = @CurrencyDim, Col = @Col, [Row] = @Row, CellID = @CellID
+            WHERE FactId = @FactId;
+            SELECT @@ROWCOUNT;
+            """;
 
         try
         {
-            var res = connectionInsurance.Execute(sqlUpdate, fact);
-            return res;
+            if (connectionInsurance.QuerySingle<int>(sqlUpdate, fact) == 1)
+                return true;
+
+            _logger.Error("No fact updated for document {DocumentId}, fact {FactId}, table {TableId}, row {Row}, column {Col}",
+                _documentId, fact.FactId, fact.TableID, fact.Row, fact.Col);
+            return false;
         }
-        catch (Exception ex)
+        catch (SqlException ex) when (FactInserter.IsRowError(ex))
         {
-            var message = $@"ERROR updating fact:{fact.FactId} -- {ex.Message} ";
-            _logger.Error(message);
-            return 0;
+            _logger.Error(ex, "Failed cell update for document {DocumentId}, fact {FactId}, table {TableId}, row {Row}, column {Col}",
+                _documentId, fact.FactId, fact.TableID, fact.Row, fact.Col);
+            return false;
         }
-
-
     }
+
     private int AssignFactsToSheet280(int tableId, SheetInfoType sh)
     {
         using var connection = new SqlConnection(_parameterData.SystemConnectionString);
 
-        var sql = @"
-        UPDATE TemplateSheetFact
-        SET
-            TemplateSheetId = @TemplateSheetId
-        WHERE
-            InstanceId = @DocumentId
-            AND TableID = @TableId
-            AND ZetValues = @ZetValues
-            AND TemplateSheetId IS NULL";
+        const string sql = """
+            UPDATE TemplateSheetFact
+            SET
+                TemplateSheetId = @TemplateSheetId
+            WHERE
+                InstanceId = @DocumentId
+                AND TableID = @TableId
+                AND ZetValues = @ZetValues
+                AND TemplateSheetId IS NULL
+            """;
 
         return connection.Execute(sql, new
         {
@@ -535,13 +535,13 @@ public partial class FactsDecorator(
         //zetvalues has all the zet and zet has the zet for currency or country which do NOT change page
 
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlUpdateFact = @"
+        const string sqlUpdateFact = """
             UPDATE TemplateSheetFact
-            SET 
+            SET
               TemplateSheetId=@TemplateSheetId, cellId=@cellId, Zet=@zet, Row= @row, Col=@col, RowSignature= @rowSignature,zetValues=@zetValues ,CurrencyDim=@CurrencyDim
-            WHERE 
-              FactId= @FactId AND TemplateSheetId IS NULL 
-            ";
+            WHERE
+              FactId= @FactId AND TemplateSheetId IS NULL
+            """;
         var x = connectionInsurance.Execute(sqlUpdateFact, new { factId, templateSheetId, cellId, zet, row, col, rowSignature, zetValues, currencyDim });
         return x;
     }
@@ -555,7 +555,7 @@ public partial class FactsDecorator(
         using var connectionLocal = new SqlConnection(_parameterData.SystemConnectionString);
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
 
-        var sqlKyrTables = @"select * from mTableKyrKeys tk where tk.FK_TableCode is not null";
+        const string sqlKyrTables = "select * from mTableKyrKeys tk where tk.FK_TableCode is not null";
         var kyrTables = connectionEiopa.Query<MTableKyrKeys>(sqlKyrTables);//S.06.02.01.01       
         
         foreach (var kyrTable in kyrTables)
@@ -583,10 +583,10 @@ public partial class FactsDecorator(
                         continue;
                     }
 
-                    var sqlUpdCHildFacts = @"
-                                update TemplateSheetFact set RowForeign = @RowForeign 
-                                where InstanceId= @documentId and TemplateSheetId=@TemplateSheetId and Row=@Row;
-                                ";
+                    const string sqlUpdCHildFacts = """
+                        update TemplateSheetFact set RowForeign = @RowForeign
+                        where InstanceId= @documentId and TemplateSheetId=@TemplateSheetId and Row=@Row;
+                        """;
 
                     connectionLocal.Execute(sqlUpdCHildFacts, new { documentId = _documentId, TemplateSheetId = childSeet.TemplateSheetId, Row = childRowKeyFact.Row, RowForeign = masterFact.Row });
                 }
