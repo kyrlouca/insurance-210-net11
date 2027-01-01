@@ -93,9 +93,9 @@ public class FactsCreator(
             throw new XbrlValidationException(messagex);
         }
 
-        var xml = ParseXmlFile();
-        var root = xml.Root!;
-        var reference = root?.Element(link + "schemaRef")?.Attribute(xlink + "href")?.Value ?? "N?F";
+        var root = ParseXmlFile().Root
+            ?? throw new XbrlValidationException("Missing XBRL root element.");
+        var reference = root.Element(link + "schemaRef")?.Attribute(xlink + "href")?.Value ?? "N?F";
 
 
         var moduleCodeXbrl = RegexUtils.GetRegexSingleMatch(@"http.*mod\/(\w*)", reference);
@@ -106,13 +106,13 @@ public class FactsCreator(
             throw new XbrlValidationException(moduleMessage);
         }
 
-        var (isValidReferenceDate, referenceMessage) = IsValidReferenceDate(xml, fund);
+        var (isValidReferenceDate, referenceMessage) = IsValidReferenceDate(root, fund);
         if (!isValidReferenceDate)
         {
             throw new XbrlValidationException(referenceMessage);
         }
 
-        var fundLei = GetXmlElementFromXbrl(xml, "si1899");
+        var fundLei = GetXmlElementFromXbrl(root, "si1899");
         var fundFromDb = GetDbFundByLei(fundLei);
         if (fundFromDb == null || fundFromDb.FundId != _parameterData.FundId)
         {
@@ -203,7 +203,8 @@ public class FactsCreator(
                 {
                     //s2c_dim:VG(s2c_AM:x80) the result I want
                     //<xbrldi:explicitMember dimension="s2c_dim:AG">s2c_VM:x17</xbrldi:explicitMember>
-                    var dimAndType = explicitDim.Attribute("dimension").Value; //s2c_dim:AG                    
+                    var dimAndType = explicitDim.Attribute("dimension")?.Value
+                        ?? throw new XbrlValidationException($"Missing dimension attribute on explicitMember in context '{contextXbrlId}'.");
                     var domainAndMember = explicitDim.Value; //s2c_VM:x17
 
                     var ctxSignature = $"{dimAndType}({domainAndMember})";
@@ -218,18 +219,17 @@ public class FactsCreator(
                 {
                     //<xbrldi:typedMember dimension="s2c_dim:FN"><s2c_typ:ID>1</s2c_typ:ID></xbrldi:typedMember>
                     //get the domNodeValue from  the typed element(ID) -- 1 in the case above
+                    var dimAndType = typedDim.Attribute("dimension")?.Value
+                        ?? throw new XbrlValidationException($"Missing dimension attribute on typedMember in context '{contextXbrlId}'.");
 
-
-
-                    var dimAndType = typedDim.Attribute("dimension").Value; //s2c_dim:AG 
-
-                    var domNode = typedDim.Elements()?.First(); //<s2c_typ:ID>1</s2c_typ:ID>                    
-                    var domain = domNode?.Name?.LocalName ?? ""; //ID
-                    var domainMember = domNode.Value; //1                     
+                    var domNode = typedDim.Elements().FirstOrDefault()
+                        ?? throw new XbrlValidationException($"Missing typedMember child element in context '{contextXbrlId}'.");
+                    var domain = domNode.Name.LocalName;
+                    var domainMember = domNode.Value;
                     var domainAndMember = $"{domain}:{domainMember}";  //s2c_typ:ID					
                     var ctxTypedSignature = $"{dimAndType}({domainAndMember})";
 
-                    var isNil = domNode?.Attribute(xsiNs + "nil")?.Value ?? ""; //true 
+                    var isNil = domNode.Attribute(xsiNs + "nil")?.Value ?? ""; //true
 
                     var dimDom = DimDom.GetParts(ctxTypedSignature);
                     var ctxTypedLine = new ContextLine() { ContextId = 0, IsNil = isNil == "true", Signature = dimDom.Signature, Dimension = dimDom.Dim, Domain = dimDom.Dom, DomainAndValue = dimDom.DomAndValXbrlCode, DomainValue = dimDom.DomValue, IsExplicit = false };
@@ -273,14 +273,7 @@ public class FactsCreator(
 
             return contextsById;
         }
-
-
-        void DeleteContexts()
-        {
-            using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-            const string sqlDelete = "Delete from Context where InstanceId= @documentId";
-            connectionInsurance.Execute(sqlDelete, new { documentId });
-        }
+        
 
         void AddFacts(IReadOnlyDictionary<string, ContextModel> contextsById)
         {
@@ -310,15 +303,7 @@ public class FactsCreator(
                 var prefix = fe.GetPrefixOfNamespace(metFactNs); //maybe not needed as an attribute
 
                 var unitRef2 = fe.Attribute("unitRef")?.Value;
-                var decimals = 0;
-                try
-                {
-                    decimals = int.Parse(fe.Attribute("decimals")?.Value);
-                }
-                catch
-                {
-                    decimals = 0;
-                }
+                int.TryParse(fe.Attribute("decimals")?.Value, out var decimals);
 
                 var unitRef = fe.Attribute("unitRef")?.Value ?? "";
                 var metric = fe.Name.LocalName.ToString(); //maybe not needed in Db                
@@ -425,14 +410,14 @@ public class FactsCreator(
         }
     }
 
-    static string GetXmlElementFromXbrl(XDocument xDoc, string xbrlCode)
+    static string GetXmlElementFromXbrl(XElement root, string xbrlCode)
     {
         //XNamespace ns = "http://CalculatorService/";
         //var html = xml.Descendants(ns + "html").ToList();
 
         //<s2md_met:si1899 contextRef="c0">LEI/2138006PEHZTJLNAPC69</s2md_met:si1899>  
         XNamespace metFactNs = "http://eiopa.europa.eu/xbrl/s2md/dict/met";
-        var leiVal = xDoc.Root.Descendants(metFactNs + xbrlCode).FirstOrDefault()?.Value ?? "";
+        var leiVal = root.Descendants(metFactNs + xbrlCode).FirstOrDefault()?.Value ?? "";
         return leiVal;
     }
 
@@ -479,7 +464,7 @@ public class FactsCreator(
     
 
 
-    private (bool isValid, string message) IsValidReferenceDate(XDocument xml, FundModel fund)
+    private (bool isValid, string message) IsValidReferenceDate(XElement root, FundModel fund)
     {
         var wave = fund.Wave;
         var dbReferenceDate = GetSubmissionReferenceDate(wave, _parameterData.ApplicableYear, _parameterData.ApplicableQuarter);
@@ -489,7 +474,7 @@ public class FactsCreator(
             return (false, message);
         }
 
-        var xbrlReferenceDateStr = GetXmlElementFromXbrl(xml, "di1043");
+        var xbrlReferenceDateStr = GetXmlElementFromXbrl(root, "di1043");
         var isValidReferenceDate = DateTime.TryParseExact(xbrlReferenceDateStr, "yyyy-MM-dd", null, DateTimeStyles.None, out var xbrlReferenceDate);
         if (!isValidReferenceDate)
         {
