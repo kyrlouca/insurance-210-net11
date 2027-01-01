@@ -57,7 +57,16 @@ public class CombinedS62Services : ICombinedS62Services
             DateCreated = DateTime.Now,
             IsOpenTable = true,
         };
-        var sheetId = _SqlFunctions.CreateTemplateSheet(newSheet);
+        int sheetId;
+        try
+        {
+            sheetId = _SqlFunctions.CreateTemplateSheet(newSheet);
+        }
+        catch (SqlException ex)
+        {
+            throw new InvalidOperationException($"Failed to create combined sheet '{combinedTableCode}' for document {documentId}.", ex);
+        }
+
         Console.WriteLine($"Sheet Created:{sheetId} sheetcode:{combinedTableCode}");
         return sheetId;
     }

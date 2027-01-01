@@ -92,6 +92,7 @@ public class ReaderMainApp : IReaderMainApp
                 }
             }
 
+            var inserter = new FactInserter(_SqlFunctions, _logger);
             List<string> filings = [];
             if (!develop || RunCreateLooseFacts)
             {
@@ -106,7 +107,7 @@ public class ReaderMainApp : IReaderMainApp
                 createdDocumentId = id;
                 documentId = id;
                 stage = ProcessingStage.CreatingLooseFacts;
-                filings = _factsCreator.CreateLooseFacts(id, document);
+                filings = _factsCreator.CreateLooseFacts(id, document, inserter);
             }
             else if (develop && UseDebugFilingIndicators)
             {
@@ -117,12 +118,19 @@ public class ReaderMainApp : IReaderMainApp
             if (!develop || RunDecorateFacts)
             {
                 stage = ProcessingStage.DecoratingFacts;
-                var result = _factsDecorator.DecorateFactsAndAssignToSheets(activeId, filings);
+                var result = _factsDecorator.DecorateFactsAndAssignToSheets(activeId, filings, inserter);
                 if (result != 0)
                 {
                     ReportFailure(new InvalidOperationException($"Fact decoration returned {result}."));
                     return result;
                 }
+            }
+
+            if (inserter.Failed > 0)
+            {
+                var summary = $"{inserter.Failed} out of {inserter.Attempted} fact inserts failed for document {activeId}.";
+                _logger.Warning("{Message}", summary);
+                TryCreateTransactionLog(MessageType.INFO, summary);
             }
 
             if (!develop || RunCombinedSheets)

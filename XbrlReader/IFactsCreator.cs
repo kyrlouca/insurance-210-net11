@@ -9,5 +9,5 @@ public interface IFactsCreator
 {
     (bool success, string message) HandleExistingDocuments();
     ValidatedXbrlDocument ReadAndValidateDocument();
-    List<string> CreateLooseFacts(int documentId, ValidatedXbrlDocument document);
+    List<string> CreateLooseFacts(int documentId, ValidatedXbrlDocument document, FactInserter inserter);
 }

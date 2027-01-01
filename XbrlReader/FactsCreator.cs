@@ -136,7 +136,7 @@ public class FactsCreator(
         return new ValidatedXbrlDocument(root, doc);
     }
 
-    public List<string> CreateLooseFacts(int documentId, ValidatedXbrlDocument document)
+    public List<string> CreateLooseFacts(int documentId, ValidatedXbrlDocument document, FactInserter inserter)
     {
         var root = document.Root;
         var filingsSubmitted = LoadValidFilingIndicators();
@@ -240,21 +240,32 @@ public class FactsCreator(
                     contextLines.Select(line => line.Dimension),
                     $"XBRL context '{contextXbrlId}'");
 
-                var context = _SqlFunctions.CreateContext(new ContextModel
+                ContextModel context;
+                try
                 {
-                    InstanceId = documentId,
-                    ContextXbrlId = contextXbrlId,
-                    Signature = string.Join("|", contextLines.Select(line => line.Signature).Order())
-                });
-                if (context is null)
+                    context = _SqlFunctions.CreateContext(new ContextModel
+                    {
+                        InstanceId = documentId,
+                        ContextXbrlId = contextXbrlId,
+                        Signature = string.Join("|", contextLines.Select(line => line.Signature).Order())
+                    });
+                }
+                catch (SqlException ex)
                 {
-                    continue;
+                    throw new InvalidOperationException($"Failed to create XBRL context '{contextXbrlId}' for document {documentId}.", ex);
                 }
 
                 foreach (var ctxLine in contextLines)
                 {
                     ctxLine.ContextId = context.ContextId;
-                    _SqlFunctions.CreateContextLine(ctxLine);
+                    try
+                    {
+                        _SqlFunctions.CreateContextLine(ctxLine);
+                    }
+                    catch (SqlException ex)
+                    {
+                        throw new InvalidOperationException($"Failed to create dimension '{ctxLine.Dimension}' in XBRL context '{contextXbrlId}' for document {documentId}.", ex);
+                    }
                 }
 
                 contextsById.Add(contextXbrlId, context);
@@ -360,13 +371,10 @@ public class FactsCreator(
                 newFact.ConvertTextValue();
 
                 insertTimer.Start();
-                var cFact = _SqlFunctions.CreateTemplateSheetFact(newFact, true);
+                var factId = inserter.TryInsert(newFact);
                 insertTimer.Stop();
-                if (cFact == 0)
-                {
-                    _logger.Error($"signature:{newFact.Signature} Fact cannot be created");
+                if (factId is null)
                     continue;
-                }
 
                 count++;
                 if (count % 1000 == 0)

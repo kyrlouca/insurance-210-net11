@@ -7,7 +7,7 @@ namespace XbrlReader
                 List<MTable> ModuleTables { get; }
 
 
-        int DecorateFactsAndAssignToSheets(int documentId, List<string> filings);
+        int DecorateFactsAndAssignToSheets(int documentId, List<string> filings, FactInserter inserter);
         
     }
 }

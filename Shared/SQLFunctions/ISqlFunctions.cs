@@ -78,9 +78,9 @@ public interface ISqlFunctions
     public List<MAPPING> SelectRowColMappings(int tableId, string rowCol);
 
     
-    public ContextModel? CreateContext(ContextModel context);
+    public ContextModel CreateContext(ContextModel context);
 
-    public ContextLine? CreateContextLine(ContextLine contextLine);
+    public ContextLine CreateContextLine(ContextLine contextLine);
     public ContextModel? SelectContextBySignature(int documentId, string contextSignature);
     public ContextModel? SelectContext(int documentId, string contextXbrlId);
     public SheetRowData LoadSheetRowData(int documentId, int templateSheetId);

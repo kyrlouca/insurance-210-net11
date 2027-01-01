@@ -580,36 +580,15 @@ public partial class SqlFunctions : ISqlFunctions
             OpenRowCounter = 0
         };
 
-        try
-        {
-            var sheetId = connectionInsurance.QuerySingle<int>(SqlInsertTemplateSheet, sheet);
-            sheet.TemplateSheetId = sheetId;
-
-            return sheet;
-        }
-        catch (Exception ex)
-        {
-            Log.Error($"error creating Sheet :{sheet.SheetCode}");
-            throw;
-        }
-
+        sheet.TemplateSheetId = connectionInsurance.QuerySingle<int>(SqlInsertTemplateSheet, sheet);
+        return sheet;
     }
-
 
     public int CreateTemplateSheet(TemplateSheetInstanceDataModel templateSheetInstance)
     {
         using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
 
-        try
-        {
-            var res = connectionInsurance.Insert(templateSheetInstance);
-            return (int)res;
-        }
-        catch (Exception e)
-        {
-            Console.WriteLine(e.Message);
-            return 0;
-        }
+        return (int)connectionInsurance.Insert(templateSheetInstance);
 
     }
     
@@ -668,8 +647,7 @@ public partial class SqlFunctions : ISqlFunctions
 
     public int CreateTemplateSheetFact(TemplateSheetFact fact, bool isLooseFact)
     {
-        if (fact is null)
-            return 0;
+        ArgumentNullException.ThrowIfNull(fact);
 
         const string sql = """
             INSERT INTO dbo.TemplateSheetFact (
@@ -688,19 +666,11 @@ public partial class SqlFunctions : ISqlFunctions
             SELECT CAST(SCOPE_IDENTITY() AS int);
             """;
 
-        try
-        {
-            var dto = MapFactForInsert(fact, isLooseFact);
-            using var connection = new SqlConnection(_parameterData.SystemConnectionString);
-            var parameters = new DynamicParameters(dto);
-            parameters.Add(nameof(dto.DateTimeValue), dto.DateTimeValue, System.Data.DbType.Date);
-            return connection.QuerySingle<int>(sql, parameters);
-        }
-        catch (Exception ex)
-        {
-            _logger.Error(ex, "Failed to insert fact at row {Row}, column {Col}", fact.Row, fact.Col);
-            return 0;
-        }
+        var dto = MapFactForInsert(fact, isLooseFact);
+        using var connection = new SqlConnection(_parameterData.SystemConnectionString);
+        var parameters = new DynamicParameters(dto);
+        parameters.Add(nameof(dto.DateTimeValue), dto.DateTimeValue, System.Data.DbType.Date);
+        return connection.QuerySingle<int>(sql, parameters);
     }
 
     private static TemplateSheetFactDto MapFactForInsert(TemplateSheetFact fact, bool isLooseFact)
@@ -710,52 +680,34 @@ public partial class SqlFunctions : ISqlFunctions
         return dto;
     }
 
-    public ContextLine? CreateContextLine(ContextLine contextLine)
+    public ContextLine CreateContextLine(ContextLine contextLine)
     {
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlInsert = @"
-        INSERT INTO[ContextLine]([ContextId],signature, [Dimension], [Domain], [DomainValue], [DomainAndValue], [IsExplicit], [InstanceId] , [isNil])
-                    VALUES(@ContextId,@signature, @Dimension, @Domain, @DomainValue, @DomainAndValue, @IsExplicit, @InstanceID, @isNil);
-        SELECT CAST(SCOPE_IDENTITY() as int);            
-        ";
+        using var connection = new SqlConnection(_parameterData.SystemConnectionString);
+        const string sql = """
+            INSERT INTO dbo.ContextLine
+                (ContextId, Signature, [Dimension], [Domain], DomainValue, DomainAndValue, IsExplicit, InstanceId, IsNil)
+            VALUES
+                (@ContextId, @Signature, @Dimension, @Domain, @DomainValue, @DomainAndValue, @IsExplicit, @InstanceId, @IsNil);
 
-        var ctxId = 0;
-        try
-        {
-            ctxId = connectionInsurance.QuerySingleOrDefault<int>(sqlInsert, contextLine);
-            contextLine.ContextId = ctxId;
-            return contextLine;
-        }
-        catch (Exception ex)
-        {
-            Log.Error($"error creating ContextLine :{contextLine.ContextId} col:{contextLine.DomainAndValue} - {ex.Message}");
-            return null;
-        }
+            SELECT CAST(SCOPE_IDENTITY() AS int);
+            """;
 
+        var lineId = connection.QuerySingle<int>(sql, contextLine);
+        return contextLine with { ContextLineId = lineId };
     }
 
-
-    public ContextModel? CreateContext(ContextModel context)
+    public ContextModel CreateContext(ContextModel context)
     {
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlInsertContext = @"INSERT INTO Context (InstanceId, ContextXbrlId, Signature, TableId) 
-                    VALUES (@InstanceId,@ContextXbrlId, @Signature, @TableId)
-                    SELECT CAST(SCOPE_IDENTITY() as int);
-                ";
+        using var connection = new SqlConnection(_parameterData.SystemConnectionString);
+        const string sql = """
+            INSERT INTO dbo.Context (InstanceId, ContextXbrlId, Signature, TableId)
+            VALUES (@InstanceId, @ContextXbrlId, @Signature, @TableId);
 
-        var ctxId = 0;
-        try
-        {
-            ctxId = connectionInsurance.QuerySingleOrDefault<int>(sqlInsertContext, context);
-            var res = context with { ContextId = ctxId };
-            return res;
-        }
-        catch (Exception ex)
-        {
-            Log.Error($"error creating Context :{context.Signature} - {ex.Message}");
-            return null;
-        }
+            SELECT CAST(SCOPE_IDENTITY() AS int);
+            """;
 
+        var contextId = connection.QuerySingle<int>(sql, context);
+        return context with { ContextId = contextId };
     }
 
     public ContextModel? SelectContextBySignature(int documentId, string contextSignature)

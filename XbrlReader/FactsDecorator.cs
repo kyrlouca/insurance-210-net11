@@ -44,7 +44,7 @@ public partial class FactsDecorator(
 
     // Assign matching facts to sheets for each filing and generate Y keys for open rows.
     // MissingFieldException S.6.0 tables
-    public int DecorateFactsAndAssignToSheets(int documentId, List<string> filings)
+    public int DecorateFactsAndAssignToSheets(int documentId, List<string> filings, FactInserter inserter)
     {
         //fack99 decorate
         var total = Stopwatch.StartNew();
@@ -113,7 +113,7 @@ public partial class FactsDecorator(
 
             //*********** Select the facts for a template and update their tableId, zetvalues, RowSignatures and currencyDimValue
             //UPDATE their row and col (from the corresponding cell which has the row and col in 2.8 )     and Signature       
-            var tableFactsCount = UpdateTableFactsWithCellRowCols(table, tableLog);
+            var tableFactsCount = UpdateTableFactsWithCellRowCols(table, tableLog, inserter);
             if (tableFactsCount == 0)
             {
                 tableLog.Information("{TableCode} had no matching facts after {TableMs:N1} ms", table.TableCode, tableTimer.Elapsed.TotalMilliseconds);
@@ -288,7 +288,16 @@ public partial class FactsDecorator(
 
             var sheetName = $"{table.TableCode}__{zetCount:d2}";
 
-            var sheet = _SqlFunctions.CreateTemplateSheet(_documentId, sheetCode, FactZetValue, sheetName, FactZetValue, table);
+            TemplateSheetInstance sheet;
+            try
+            {
+                sheet = _SqlFunctions.CreateTemplateSheet(_documentId, sheetCode, FactZetValue, sheetName, FactZetValue, table);
+            }
+            catch (SqlException ex)
+            {
+                throw new InvalidOperationException($"Failed to create sheet '{sheetCode}' for table '{table.TableCode}' in document {_documentId}.", ex);
+            }
+
             _logger.Debug("Created sheet {SheetName} with ID {SheetId}", sheetName, sheet.TemplateSheetId);
             sheetInfo.Add(new SheetInfoType(sheet.TableID, sheet.TemplateSheetId, sheetCode, FactZetValue, sheetName));
             zetCount++;
@@ -362,7 +371,7 @@ public partial class FactsDecorator(
     }
 
 
-    private int UpdateTableFactsWithCellRowCols(MTable table, ILogger tableLog)
+    private int UpdateTableFactsWithCellRowCols(MTable table, ILogger tableLog, FactInserter inserter)
     {
         //****
         //each table has tablecells (with row and col)
@@ -428,8 +437,11 @@ public partial class FactsDecorator(
                     //therefore create a new fact and assign it to this table (factId= newFactId)
                     duplicates.Start();
                     cellFact!.FieldOrigin = "D";
-                    var newFactId = _SqlFunctions.CreateTemplateSheetFact(cellFact, true);//loose fact without TemplateSheetId                               
+                    var duplicateId = inserter.TryInsert(cellFact, tableCell.CellID);
                     duplicates.Stop();
+                    if (duplicateId is not int newFactId)
+                        continue;
+
                     cellFact.FactId = newFactId;
                 }
 

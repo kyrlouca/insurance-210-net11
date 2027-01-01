@@ -1,5 +1,6 @@
 ﻿namespace CreateCombinedS61S62;
 using Mapster;
+using Microsoft.Data.SqlClient;
 using Microsoft.VisualBasic.FileIO;
 using Serilog;
 using Shared.DataModels;
@@ -73,7 +74,16 @@ public class CreateSheetAndFacts
             DateCreated = DateTime.Now,
             IsOpenTable=true,
         };
-       var sheetId = _SqlFunctions.CreateTemplateSheet(newSheet);
+        int sheetId;
+        try
+        {
+            sheetId = _SqlFunctions.CreateTemplateSheet(newSheet);
+        }
+        catch (SqlException ex)
+        {
+            throw new InvalidOperationException($"Failed to create combined sheet '{combinedTableCode}' for document {documentId}.", ex);
+        }
+
         Console.WriteLine($"Sheet Created:{sheetId} sheetcode:{combinedTableCode}");
 
         

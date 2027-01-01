@@ -39,7 +39,8 @@ try
 }
 catch (Exception ex)
 {
-    Console.WriteLine(ex.ToString());
+    Console.Error.WriteLine(ex);
+    return 1;
 }
 
 return 0;
