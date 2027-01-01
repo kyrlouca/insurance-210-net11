@@ -86,32 +86,15 @@ public class CreateSheetAndFacts
 
         Console.WriteLine($"Sheet Created:{sheetId} sheetcode:{combinedTableCode}");
 
-        
-        var moreRows = true;
-        var totalFacts = 0;
-        var count = 0;
-        var increment = 200;
-        var testingCount = 0;
-        while (moreRows)
+        try
         {
-            var startRow = $"R{count+1:D4}"; 
-            var endRow = $"R{count+increment:D4}";
-            
-            var facts61 =  _SqlFunctions.CreateCombinedFactsForS61(documentId, sheetId, startRow, endRow);
-            Console.Write("1");
-            //var facts62 = Performance.MeasureExecutionTime(() => _SqlFunctions.CreateCombinedFactsForS62(documentId, sheetId, startRow, endRow));
-            var facts62 =  _SqlFunctions.CreateCombinedFactsForS62(documentId, sheetId, startRow, endRow);
-            Console.Write("2");
-            count +=increment;
-            testingCount += 1;
-            totalFacts=totalFacts+ facts61 + facts62;
-            moreRows = facts61 > 0 ;
+            return _SqlFunctions.CreateCombinedFacts(documentId, sheetId);
         }
-                
-
-        return totalFacts;
+        catch (SqlException ex)
+        {
+            throw new InvalidOperationException($"Failed to create combined facts for sheet {sheetId}, document {documentId}.", ex);
+        }
     }
-
 
     public int K_UpdateDocumentForeignKeys(int documentId)
     {

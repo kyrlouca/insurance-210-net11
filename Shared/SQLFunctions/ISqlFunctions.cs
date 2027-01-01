@@ -119,9 +119,7 @@ public interface ISqlFunctions
     public int DeleteCurrencyBatch(int currencyBatchId);
     public CurrencyBatch? SelectCurrencyBatch(int year, int quarter, int wave);
 
-    public int NotUsedCreateCombinedFacts(int documentId,int sheetId);
-    public int CreateCombinedFactsForS62(int documentId, int sheetId, string startRow, string endRow);
-    public int CreateCombinedFactsForS61(int documentId, int sheetId, string startRow, string endRow);
+    public int CreateCombinedFacts(int documentId, int sheetId);
     public int DeleteFactsTemplateSheet(int templateSheetId);
     public int DeleteFactsTemplateSheetAsync(int templateSheetId);
     public SheetTabLabelDto? SelectSheetTabLabel(string memberXbrlCode);
