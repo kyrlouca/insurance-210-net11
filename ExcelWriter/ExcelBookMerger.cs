@@ -31,7 +31,6 @@ public class ExcelBookMerger : IExcelBookMerger
     private readonly ICustomPensionStyler _customPensionStyles;
     PensionStyles _pensionStyles;
     private IWorkbook? SourceWorkbook;
-    private IWorkbook? DestWorkbook;
     int _documentId = 0;
     DocInstance? _documentInstance;
     const int SPACE_BETWEEN_TABLES_HORIZONTAL = 0;
@@ -79,15 +78,15 @@ public class ExcelBookMerger : IExcelBookMerger
         }
 
 
-        (DestWorkbook, var destMessage) = HelperRoutines.CreateExcelWorkbook(excelEngine);
-        if (DestWorkbook is null)
+        var (destWorkbook, destMessage) = HelperRoutines.CreateExcelWorkbook(excelEngine);
+        if (destWorkbook is null)
         {
             _logger.Error(destMessage);
             _SqlFunctions.CreateTransactionLog(MessageType.ERROR, destMessage);
             return false;
         }
 
-        _pensionStyles = _customPensionStyles.GetStyles(DestWorkbook);
+        _pensionStyles = _customPensionStyles.GetStyles(destWorkbook);
 
         ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
         //Merge sheets for each Table group ( template Code with 3 parts) based on Zet.
@@ -203,7 +202,7 @@ public class ExcelBookMerger : IExcelBookMerger
 
 
                 zetTemplateLayout.TemplateDescription = BuildMergedTableDescription(zetTemplateLayout.TemplateDescription, blZet);
-                (var isRendered, var sheet) = RenderOneZetSheet(zetTemplateLayout);
+                (var isRendered, var sheet) = RenderOneZetSheet(destWorkbook, zetTemplateLayout);
                 if (isRendered)
                 {
                     Console.WriteLine($"Merge:{zetTemplateLayout.SheetName}");
@@ -223,20 +222,20 @@ public class ExcelBookMerger : IExcelBookMerger
         //var sheet62 = CreateSheetFromLayout("", "S.06.02.01.02_Single");
 
 
-        FixCombinedS6Form(s6Zet);
+        FixCombinedS6Form(destWorkbook, s6Zet);
 
 
         var sortedItems = indexList.ListItems.OrderBy(li => li.templateCode).ToList();
         var sortedIndexList = indexList with { ListItems = sortedItems };
 
-        var indexSheet = RenderIndexList(sortedIndexList);
-        SortWorksheets(DestWorkbook, sortedIndexList);
+        var indexSheet = RenderIndexList(destWorkbook, sortedIndexList);
+        SortWorksheets(destWorkbook, sortedIndexList);
 
         indexSheet.Activate();
 
-        var ss = DestWorkbook.TabSheets.Count;
+        var ss = destWorkbook.TabSheets.Count;
 
-        (var isValidSave, var destSaveMessage) = HelperRoutines.SaveWorkbook(DestWorkbook, destFile);
+        (var isValidSave, var destSaveMessage) = HelperRoutines.SaveWorkbook(destWorkbook, destFile);
         if (!isValidSave)
         {
             _logger.Error(destSaveMessage);
@@ -398,7 +397,7 @@ public class ExcelBookMerger : IExcelBookMerger
     }
 
 
-    private (bool, IWorksheet?) RenderOneZetSheet(ZetTemplateLayout zetTemplateLayout)
+    private (bool, IWorksheet?) RenderOneZetSheet(IWorkbook destWorkbook, ZetTemplateLayout zetTemplateLayout)
     {
 
         using var connectionEiopa = new SqlConnection(_parameterData.EiopaConnectionString);
@@ -409,7 +408,7 @@ public class ExcelBookMerger : IExcelBookMerger
         {
             return (false, null);
         }
-        var destSheet = DestWorkbook.Worksheets.Create(zetTemplateLayout.SheetName);
+        var destSheet = destWorkbook.Worksheets.Create(zetTemplateLayout.SheetName);
 
         destSheet.Zoom = 90;
         var countVerticals = 0;
@@ -565,7 +564,7 @@ public class ExcelBookMerger : IExcelBookMerger
                 var dataDestRange = destSheet[obj.Row + verticalOffset - 1, obj.Col + horizontalOffset - 1
                     , obj.LastRow + verticalOffset - 1, obj.LastCol + horizontalOffset - 1];
 
-                var destName = DestWorkbook.Names.Add($"{worksheet?.Name.Trim()}_data");
+                var destName = destWorkbook.Names.Add($"{worksheet?.Name.Trim()}_data");
                 destName.RefersToRange = dataDestRange;
             }
         }
@@ -611,10 +610,10 @@ public class ExcelBookMerger : IExcelBookMerger
 
     }
 
-    private IWorksheet RenderIndexList(IndexSheetList indexList)
+    private IWorksheet RenderIndexList(IWorkbook destWorkbook, IndexSheetList indexList)
     {
 
-        var indexSheet = DestWorkbook.Worksheets.Create("List");
+        var indexSheet = destWorkbook.Worksheets.Create("List");
         indexSheet.SetColumnWidth(1, 30);
         indexSheet.Zoom = 90;
         var titleCell = indexSheet[1, 1];
@@ -643,24 +642,24 @@ public class ExcelBookMerger : IExcelBookMerger
         return indexSheet;
     }
 
-    private IWorksheet? FixCombinedS6Form(string s6Zet)
+    private IWorksheet? FixCombinedS6Form(IWorkbook destWorkbook, string s6Zet)
     {
         var combinedCode = "S.06.02.01_Combined";
         var s61Code = "S.06.02.01.01";
         var s62Code = "S.06.02.01.02";
 
-        //var sCombinedWorksheet = DestWorkbook.Worksheets.Create(combinedCode);
-        var sCombinedWorksheet = DestWorkbook.Worksheets[combinedCode];
-        var s61Worksheet = DestWorkbook.Worksheets[s61Code];
-        var s62Worksheet = DestWorkbook.Worksheets[s62Code];
+        //var sCombinedWorksheet = destWorkbook.Worksheets.Create(combinedCode);
+        var sCombinedWorksheet = destWorkbook.Worksheets[combinedCode];
+        var s61Worksheet = destWorkbook.Worksheets[s61Code];
+        var s62Worksheet = destWorkbook.Worksheets[s62Code];
 
         if (sCombinedWorksheet is null || s61Worksheet is null || s62Worksheet is null)
         {
             return null;
         }
 
-        var S61DataRange = FindNamedRange(DestWorkbook, s61Code);
-        var S62DataRange = FindNamedRange(DestWorkbook, s62Code);
+        var S61DataRange = FindNamedRange(destWorkbook, s61Code);
+        var S62DataRange = FindNamedRange(destWorkbook, s62Code);
 
         var last = S61DataRange.Rows.First().Columns.Last();
         var s62InCombined = sCombinedWorksheet.Range[last.Row, last.Column + 1, last.Row, last.Column + 20];

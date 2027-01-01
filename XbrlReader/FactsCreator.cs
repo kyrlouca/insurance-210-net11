@@ -292,6 +292,8 @@ public class FactsCreator(
 
             //todo check if all facts are met 
             XNamespace metFactNs = "http://eiopa.europa.eu/xbrl/s2md/dict/met";
+            // The namespace URI identifies these metrics, so use a consistent prefix for lookup and fact signatures.
+            const string metricPrefix = "s2md_met";
 
             //XbuFact.Contexts = Contexts; //it is a static property used by facts in all template Sheets
             //XbuFact.Units = Units; //it is a static property used by facts in all template Sheets
@@ -300,14 +302,11 @@ public class FactsCreator(
             foreach (var fe in factElements)
             {
                 // <s2md_met:mi503 contextRef="BLx119" decimals="2" unitRef="u">169866295.22</s2md_met:mi503>
-                var prefix = fe.GetPrefixOfNamespace(metFactNs); //maybe not needed as an attribute
-
                 var unitRef2 = fe.Attribute("unitRef")?.Value;
                 int.TryParse(fe.Attribute("decimals")?.Value, out var decimals);
 
                 var unitRef = fe.Attribute("unitRef")?.Value ?? "";
-                var metric = fe.Name.LocalName.ToString(); //maybe not needed in Db                
-                var xbrlCode = $"{prefix.Trim()}:{metric.Trim()}";
+                var xbrlCode = $"{metricPrefix}:{fe.Name.LocalName}";
 
                 var mMetric = FindFactMetricId(xbrlCode);  //"s2md_met:ei1633"                
 
@@ -335,7 +334,6 @@ public class FactsCreator(
                     CurrencyDim = "",
                     //Metric = fe.Name.LocalName.ToString(),
                     MetricID = mMetric?.MetricID ?? 0,
-                    //nsPrefix = prefix,
                     XBRLCode = xbrlCode,
                     ContextId = contextXbrlId,
                     ContextNumberId = context.ContextId,

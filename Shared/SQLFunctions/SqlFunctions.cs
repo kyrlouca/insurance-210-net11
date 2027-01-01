@@ -394,7 +394,7 @@ public partial class SqlFunctions : ISqlFunctions
         using var connection = new SqlConnection(_parameterData.EiopaConnectionString);
         return connection.Query<string, MMetric, (string Code, MMetric Metric)>(
             sql, (code, metric) => (code, metric), splitOn: "MetricID", buffered: false)
-            .ToLookup(row => row.Code, row => row.Metric, StringComparer.Ordinal);
+            .ToLookup(row => row.Code, row => row.Metric, StringComparer.OrdinalIgnoreCase);
     }
 
     public MMetric? SelectMMetric(string xbrlCode)
