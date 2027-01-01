@@ -56,6 +56,7 @@ public class ReaderMainApp : IReaderMainApp
             stage = ProcessingStage.ValidatingParameters;
             if (!IsValidEiopaVersion())
             {
+                //***this will be deleted after we establish the IsValidEiopaVersionDb is working correctly 
                 var error = $"Invalid Eiopa Version:{_parameterData.EiopaVersion} for year:{_parameterData.ApplicableYear}, quarter:{_parameterData.ApplicableQuarter}";
                 _logger.Warning("{Message}", error);
                 TryCreateTransactionLog(MessageType.ERROR, error);
