@@ -10,11 +10,11 @@ namespace Shared.HostParameters;
 public class ParameterData
 {
     public int ExternalId { get; set; }
-    public string Environment { get; set; }
+    public string? Environment { get; set; }
     public string SystemConnectionString { get; set; }
     public string EiopaConnectionString { get; set; }
     public string ExcelTemplateFile { get; set; }
-    public string LoggerFile { get; set; }
+    public string? LoggerFile { get; set; }
     public string EiopaVersion { get; set; }
     public int UserId { get; set; }
     public int FundId { get; set; }
