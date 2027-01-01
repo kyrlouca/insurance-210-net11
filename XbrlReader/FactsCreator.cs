@@ -67,12 +67,12 @@ public class FactsCreator(
             var message = $"Cannot create Document. It was already been submitted {sbmittedDocument.InstanceId} ";
             return (false, message);
         }
-        ;
 
-        //delete older versions (except from locked or submitted)
-        existingDocs.Where(doc => doc.Status.Trim() != "P" && !doc.IsSubmitted)
-            .ToList()
-            .ForEach(doc => DeleteDocument(doc.InstanceId));
+        foreach (var doc in existingDocs)
+        {
+            if (!_SqlFunctions.DeleteExistingDocument(doc.InstanceId))
+                return (false, $"Document {doc.InstanceId} is no longer available for replacement.");
+        }
 
         return (true, "");
     }
@@ -454,6 +454,7 @@ public class FactsCreator(
                  ,srd.ReferenceDate
                  ,srd.SubmissionDate
                  ,srd.Quarter
+                 ,srd.Taxonomy
                 FROM SubmissionReferenceDate srd
                 WHERE srd.Category = @category
                 AND srd.ReferenceYear = @referenceYear
@@ -501,22 +502,5 @@ public class FactsCreator(
         }
 
         return (true, "");
-    }
-
-    private int DeleteDocument(int documentId)
-    {
-        using var connectionInsurance = new SqlConnection(_parameterData.SystemConnectionString);
-        var sqlDeleteDoc = @"delete from DocInstance where InstanceId= @documentId";
-        var rows = connectionInsurance.Execute(sqlDeleteDoc, new { documentId });
-
-        var sqlErrorDocDelete = @"delete from ERROR_Document where ErrorDocumentId= @documentId";
-        connectionInsurance.Execute(sqlErrorDocDelete, new { documentId });
-
-        var sqlHangingFacts = "delete from TemplateSheetFact where InstanceId=@documentId";
-        connectionInsurance.Execute(sqlHangingFacts, new { documentId });
-
-
-
-        return rows;
     }
 }

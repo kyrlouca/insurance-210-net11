@@ -1,4 +1,6 @@
 ﻿namespace XbrlReader;
+using Dapper;
+using Microsoft.Data.SqlClient;
 using Serilog;
 using Shared.HostParameters;
 using Shared.SharedHost;
@@ -58,6 +60,19 @@ public class ReaderMainApp : IReaderMainApp
                 _logger.Warning("{Message}", error);
                 TryCreateTransactionLog(MessageType.ERROR, error);
                 return 1;
+            }
+
+            // The database check is advisory while taxonomy values are being populated.
+            try
+            {
+                if (!IsValidEiopaVersionDb())
+                    _logger.Warning("Database taxonomy missing or different from {Version} for fund {FundId}, year {Year}, quarter {Quarter}",
+                        _parameterData.EiopaVersion, _parameterData.FundId, _parameterData.ApplicableYear, _parameterData.ApplicableQuarter);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning(ex, "Could not check database taxonomy for fund {FundId}, year {Year}, quarter {Quarter}",
+                    _parameterData.FundId, _parameterData.ApplicableYear, _parameterData.ApplicableQuarter);
             }
 
             var develop = _parameterData.IsDevelop;
@@ -152,6 +167,23 @@ public class ReaderMainApp : IReaderMainApp
                 log.Error(ex, "Document {DocumentId} failed during {Stage}", documentId, stage);
 
             TryCreateTransactionLog(MessageType.ERROR, ex.Message);
+            if (createdDocumentId is int id)
+                TryDeleteIncompleteDocument(id);
+        }
+    }
+
+    private void TryDeleteIncompleteDocument(int documentId)
+    {
+        try
+        {
+            if (_SqlFunctions.DeleteIncompleteDocument(documentId))
+                _logger.Information("Deleted incomplete document {DocumentId}", documentId);
+            else
+                _logger.Warning("Skipped cleanup of document {DocumentId}. It is missing, submitted or no longer processing.", documentId);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(ex, "Failed to clean up incomplete document {DocumentId}", documentId);
         }
     }
 
@@ -210,8 +242,13 @@ public class ReaderMainApp : IReaderMainApp
     ];
 
     public record ValidEiopaVersion(string EiopaVersion, int ValidYear, List<int> ValidQuarters);
+
     private bool IsValidEiopaVersion()
     {
+        var version = _parameterData.EiopaVersion;
+        var year = _parameterData.ApplicableYear;
+        var quarter = _parameterData.ApplicableQuarter;
+
         List<ValidEiopaVersion> versions =
                 [
                     new("IU260", 2021, [4, 0]),
@@ -228,20 +265,30 @@ public class ReaderMainApp : IReaderMainApp
 
                 new("IU282HOT", 2025, [4,0]),
                 new("IU282HOT", 2026, [1, 2, 3]),
+                new("IU210HOT", 2027, [1, 2, 3,4]),
 
             ];
 
-        var versionData = versions.Where(x => x.EiopaVersion == _parameterData.EiopaVersion);
-
-        foreach (var version in versionData)
-        {
-            if (version.ValidYear == _parameterData.ApplicableYear && version.ValidQuarters.Contains(_parameterData.ApplicableQuarter))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return versions.Any(v => v.EiopaVersion == version && v.ValidYear == year && v.ValidQuarters.Contains(quarter));
     }
 
+    private bool IsValidEiopaVersionDb()
+    {
+        // Use the same reporting category as the XBRL reference-date check.
+        const string sql = """
+            SELECT s.Taxonomy
+            FROM dbo.SubmissionReferenceDate AS s
+            JOIN dbo.Fund AS f ON f.Wave = s.Category
+            WHERE f.FundId = @FundId AND s.ReferenceYear = @year AND s.Quarter = @quarter
+            """;
+        using var connection = new SqlConnection(_parameterData.SystemConnectionString);
+        var taxonomy = connection.QuerySingleOrDefault<string>(sql, new
+        {
+            _parameterData.FundId,
+            year = _parameterData.ApplicableYear,
+            quarter = _parameterData.ApplicableQuarter
+        });
+
+        return string.Equals(taxonomy?.Trim(), _parameterData.EiopaVersion, StringComparison.OrdinalIgnoreCase);
+    }
 }

@@ -155,6 +155,41 @@ public partial class SqlFunctions : ISqlFunctions
         return doc;
     }
 
+    public bool DeleteExistingDocument(int documentId) =>
+        DeleteDocument(documentId, incomplete: false);
+
+    public bool DeleteIncompleteDocument(int documentId) =>
+        DeleteDocument(documentId, incomplete: true);
+
+    private bool DeleteDocument(int documentId, bool incomplete)
+    {
+        const string deleteDocument = """
+            DELETE FROM dbo.DocInstance
+            OUTPUT DELETED.InstanceId
+            WHERE InstanceId = @documentId AND IsSubmitted = 0
+              AND ((@incomplete = 1 AND Status = 'P')
+                OR (@incomplete = 0 AND Status <> 'P'));
+            """;
+
+        // Loose facts and validation errors have no cascading FK to DocInstance.
+        const string deleteRelated = """
+            DELETE FROM dbo.ERROR_Document WHERE ErrorDocumentId = @documentId;
+            DELETE FROM dbo.TemplateSheetFact WHERE InstanceId = @documentId;
+            """;
+
+        using var connection = new SqlConnection(_parameterData.SystemConnectionString);
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+        var deletedId = connection.QuerySingleOrDefault<int?>(
+            deleteDocument, new { documentId, incomplete }, transaction);
+        if (deletedId is null)
+            return false;
+
+        connection.Execute(deleteRelated, new { documentId }, transaction);
+        transaction.Commit();
+        return true;
+    }
+
     public int CreateDocInstance(DocInstance document)
     {
         using var connection = new SqlConnection(_parameterData.SystemConnectionString);

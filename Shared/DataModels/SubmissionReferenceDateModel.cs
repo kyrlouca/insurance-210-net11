@@ -14,4 +14,5 @@ public class SubmissionReferenceDateModel
 	public int Quarter { get; set; }
 	public DateTime ReferenceDate { get; set; }
 	public DateTime SubmissionDate { get; set; }
+	public string Taxonomy { get; set; } = "";
 }
